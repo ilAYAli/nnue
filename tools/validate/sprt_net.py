@@ -81,6 +81,7 @@ def run_sprt(
     games: int,
     comment: str | None = None,
     early_stop: bool = False,
+    nodes: int | None = None,
 ) -> str:
     """Launch one Forge SPRT and stream deployment output."""
     command = [
@@ -96,6 +97,8 @@ def run_sprt(
         "--alpha", "0.1" if early_stop else "1e-300",
         "--beta", "0.1" if early_stop else "1e-300",
     ]
+    if nodes:
+        command += ["--nodes", str(nodes)]
     deploy = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -159,13 +162,19 @@ def main() -> None:
     parser.add_argument(
         "--reference", default=os.environ.get("REFERENCE_NET", "~/assets/nets/nn-1a298aa575a0.nnue")
     )
-    parser.add_argument("--engine", default=os.environ.get("ENGINE", "~/assets/engines/enyo_40e0d7e"))
+    parser.add_argument("--engine", default=os.environ.get("ENGINE", "~/assets/engines/reference"))
     parser.add_argument(
         "--reference-engine",
         default=os.environ.get("REFERENCE_ENGINE") or None,
         help="engine for the reference net when it needs an older build (net architecture change); defaults to --engine",
     )
     parser.add_argument("--comment")
+    parser.add_argument(
+        "--nodes",
+        type=int,
+        default=int(os.environ["NODES"]) if os.environ.get("NODES") else None,
+        help="fixed nodes per move instead of the clock, so net speed does not decide the match",
+    )
     parser.add_argument(
         "--early-stop",
         action="store_true",
@@ -198,6 +207,7 @@ def main() -> None:
         reference_net=reference_net,
         games=games,
         comment=args.comment,
+        nodes=args.nodes,
         early_stop=args.early_stop,
     )
     print(f"started={run}")
