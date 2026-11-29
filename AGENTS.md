@@ -82,7 +82,9 @@ HOOK_EVENTS=fail,done MIN_SLOPE=0.05 SKIP_SMOKE=1 GAMES=4000 \
 31. Keep `AUTO_ADVANCE` disabled unless explicitly requested for a single-host run.
 32. On rejection, pick one new hypothesis; on acceptance, advance the
     data slice.
-33. After a promotion is selected, record it in `LINEAGE.md`.
+33. After a promotion is selected, record it in `LINEAGE.md`, point `~/assets/nets/reference.net` at the
+    promoted net on every host (verify the sha256 first), and rebuild the reference engine
+    (`~/code/chess/forge/scripts/deploy_enyo.sh <main> --reference`): it embeds `reference.net` at build time.
 
 ## Validation
 
