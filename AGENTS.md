@@ -15,8 +15,6 @@ Answer questions directly and use read-only inspection as needed.
 
 1. `pwa-llm` is the only Forge coordinator.
 2. Long-running GPU training may run on `pwa-llm` or `pwa-5090`.
-3. All commands should be executed with a trailing `;notifai-write.sh "command completed"`
-and you should immediately continue working when you receive this notification.
 3. All servers you work on must have a tmux session names `nnue_cmd`
 4. All commands must be executed in the `nnue_cmd` session.
 5. Never create, rename, or interrupt tmux windows.
@@ -24,7 +22,7 @@ and you should immediately continue working when you receive this notification.
 
 ## Configuration
 
-7. Never use foreign NNUE weights
+7. Never initialize, copy, blend, or otherwise use foreign NNUE weights. Read-only inspection of foreign weights and evaluations is allowed for architecture and diagnosis; record what was inspected. Stockfish-labeled data is permitted.
 8. `build.json` must not restate defaults or define undeclared parameters.
 8. The only tracked diff during training should be `build.json`.
    Exceptions to this rule are needed changes for the build/iteration to succeed (nnue, Bullet, ...)
@@ -80,7 +78,7 @@ HOOK_EVENTS=fail,done MIN_SLOPE=0.05 SKIP_SMOKE=1 GAMES=4000 \
 
 27. NNUE completion is event-driven: `done`/`fail` arrives automatically via `llmsh`; never poll or arm background waiters.
 28. Never launch a duplicate while a run is in flight.
-29. For a long-running command that does not support `HOOK_EVENTS`, run `command; notifai-write.sh "command completed"` in `nnue_cmd` so completion is event-driven.
+29. For a long-running command ensure that you poll for completion
 31. Keep `AUTO_ADVANCE` disabled unless explicitly requested for a single-host run.
 32. On rejection, pick one new hypothesis; on acceptance, advance the
     data slice.
