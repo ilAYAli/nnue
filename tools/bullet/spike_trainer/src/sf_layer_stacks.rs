@@ -995,7 +995,10 @@ pub fn import_nnue(spec: Spec, bytes: &[u8]) -> Result<(Weights, String), String
 
 pub const ENYO_MAGIC: &[u8; 8] = b"ENYONNUE";
 const ENYO_FORMAT_VERSION: u32 = 1;
-const ENYO_ARCHITECTURE: u32 = 26;
+// The lineage's architecture number. 26 to 28 share this container, and nets
+// exported before the header carried the lineage's number say 26.
+const ENYO_ARCHITECTURE: u32 = 28;
+const ENYO_OLDEST_ARCHITECTURE: u32 = 26;
 const ENYO_HEADER_SIZE: usize = 40;
 
 fn fnv1a64(data: &[u8]) -> u64 {
@@ -1077,7 +1080,12 @@ pub fn import_enyo_v1(spec: Spec, bytes: &[u8]) -> Result<(Weights, Vec<(String,
         return Err("not an Enyo format-1 net".to_string());
     }
     r.expect_u32(ENYO_FORMAT_VERSION, "format version")?;
-    r.expect_u32(ENYO_ARCHITECTURE, "architecture")?;
+    let architecture = r.u32("architecture")?;
+    if !(ENYO_OLDEST_ARCHITECTURE..=ENYO_ARCHITECTURE).contains(&architecture) {
+        return Err(format!(
+            "net architecture {architecture} is not {ENYO_OLDEST_ARCHITECTURE}-{ENYO_ARCHITECTURE}"
+        ));
+    }
     let meta_size = r.u32("metadata size")? as usize;
     let payload_size = r.u32("payload size")? as usize;
     let checksum = u64::from_le_bytes(r.take(8, "checksum")?.try_into().unwrap());
