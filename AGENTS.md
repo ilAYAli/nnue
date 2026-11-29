@@ -35,10 +35,11 @@ or explicitly approved architecture changes specified in `architecture.json`
 
 ## Run naming
 
-12. Format: `enyo-{architecture_number}.{promotion_number}.0-rc{iteration}`.
-  `architecture_number` increments on an `architecture.json` change, resetting `promotion_number` to 0 and `iteration` to 1.
-  `promotion_number` increments on acceptance, resetting `iteration` to 1.
-  `iteration` is the candidate number within a promotion.
+12. Format: `enyo-{architecture}.{promotion}.{iteration}`, e.g. `enyo-28.1.3`.
+  `architecture` increments on an `architecture.json` change, resetting `promotion` to 0 and `iteration` to 1.
+  `promotion` increments on acceptance, resetting `iteration` to 1.
+  `iteration` is the candidate number within a promotion; a rejected candidate uses up its number.
+  Older nets keep their `{a}.{p}.0-rc{n}` names, where `rc{n}` is iteration n (`enyo-28.1.0-rc2` was 28.1.2).
 13. Put descriptions in `hypothesis`, never in the run name.
 14. Never invent a naming scheme; ask first if the reservation flow does not fit.
 15. Reserve every run name and host in `LINEAGE.md` before launch.
@@ -58,15 +59,15 @@ or explicitly approved architecture changes specified in `architecture.json`
 HOOK_EVENTS=fail,done GAMES=10000 \
   ./tools/validate/sprt_net.py \
   --early-stop \
-  --candidate ~/assets/nets/enyo-7.5.0-rc47.nn \
-  --reference ~/assets/nets/enyo-7.5.0-rc36.nn
+  --candidate ~/assets/nets/enyo-28.1.3.nn \
+  --reference ~/assets/nets/enyo-28.0.0-rc1.nn
 ```
 # If the former is inconclusive, validate the candidate against Stockfish; run the full length
 
 ```
 HOOK_EVENTS=fail,done MIN_SLOPE=0.05 SKIP_SMOKE=1 GAMES=4000 \
   ./tools/validate/sprt_net.py \
-  --candidate ~/assets/nets/enyo-7.5.0-rc47.nn \
+  --candidate ~/assets/nets/enyo-28.1.3.nn \
   --reference ~/assets/nets/nn-1a298aa575a0.nnue
 ```
 
