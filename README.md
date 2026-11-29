@@ -41,14 +41,14 @@ Normal training and validation runs through `./nnue`:
 
 ```sh
 ./nnue plan
-./nnue iterate
+./nnue train
 ```
 
 The long-running automated loop is normally launched from `nnue_cmd` on
 `pwa-llm`:
 
 ```sh
-NNUE_HOOK_EVENTS=done,fail GAMES=5000 ./nnue iterate
+NNUE_HOOK_EVENTS=done,fail GAMES=5000 ./nnue train
 ```
 
 Game results decide promotion. Static evaluation, startpos, move, and
