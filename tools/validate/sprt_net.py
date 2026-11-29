@@ -157,7 +157,7 @@ def run_sprt(
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--candidate", default=os.environ.get("CANDIDATE_NET", "~/assets/nets/candidate.net")
+        "--candidate", default=os.environ.get("CANDIDATE_NET"), required="CANDIDATE_NET" not in os.environ
     )
     parser.add_argument(
         "--reference", default=os.environ.get("REFERENCE_NET", "~/assets/nets/nn-1a298aa575a0.nnue")

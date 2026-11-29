@@ -821,7 +821,7 @@ HOME={shlex.quote(str(home))}
 STOCKFISH_NET_LEDGER={shlex.quote(str(ledger))}
 STOCKFISH_NET=nn-stockfish.nnue
 STOCKFISH_NET_GAMES=500
-PROMOTED_NET_LINK={shlex.quote(str(tmp / "candidate.net"))}
+PROMOTED_NET_LINK={shlex.quote(str(tmp / "reference.nn"))}
 QSPRT=qsprt_mock
 TRACE={shlex.quote(str(trace))}
 ln -s champion.nn "$PROMOTED_NET_LINK"
@@ -914,7 +914,7 @@ HOME={shlex.quote(str(home))}
 STOCKFISH_NET_LEDGER={shlex.quote(str(ledger))}
 STOCKFISH_NET=nn-stockfish.nnue
 STOCKFISH_NET_GAMES=500
-PROMOTED_NET_LINK={shlex.quote(str(tmp / "candidate.net"))}
+PROMOTED_NET_LINK={shlex.quote(str(tmp / "reference.nn"))}
 QSPRT=qsprt_mock
 ln -s champion.nn "$PROMOTED_NET_LINK"
 qsprt_mock() {{
@@ -958,7 +958,7 @@ STOCKFISH_NET_LEDGER={shlex.quote(str(ledger))}
 STOCKFISH_NET=nn-stockfish.nnue
 STOCKFISH_NET_GAMES=500
 STOCKFISH_NET_MIN_DELTA=-10
-PROMOTED_NET_LINK={shlex.quote(str(tmp / "candidate.net"))}
+PROMOTED_NET_LINK={shlex.quote(str(tmp / "reference.nn"))}
 QSPRT=qsprt_mock
 TRACE={shlex.quote(str(trace))}
 ln -s champion.nn "$PROMOTED_NET_LINK"
@@ -1000,7 +1000,7 @@ HOME={shlex.quote(str(home))}
 STOCKFISH_NET_LEDGER={shlex.quote(str(ledger))}
 STOCKFISH_NET=nn-stockfish.nnue
 STOCKFISH_NET_GAMES=500
-PROMOTED_NET_LINK={shlex.quote(str(tmp / "candidate.net"))}
+PROMOTED_NET_LINK={shlex.quote(str(tmp / "reference.nn"))}
 QSPRT=qsprt_mock
 ln -s champion.nn "$PROMOTED_NET_LINK"
 qsprt_mock() {{
@@ -1017,7 +1017,7 @@ printf '%s %s\\n' "$stockfish_delta" "$stockfish_upper90"
             self.assertEqual("", proc.stderr)
             self.assertEqual(0, proc.returncode)
             self.assertIn("-38.5 -11.6", proc.stdout)
-            self.assertEqual("champion.nn", os.readlink(tmp / "candidate.net"))
+            self.assertEqual("champion.nn", os.readlink(tmp / "reference.nn"))
 
     def test_stockfish_net_gate_propagates_benchmark_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_name:
@@ -1156,7 +1156,7 @@ stockfish_net_gate challenger
             harness = source.split(DISPATCH_MARKER, 1)[0] + '''
 BUILD=build.json
 ARCH=architecture.json
-PROMOTED_NET_LINK=candidate.net
+PROMOTED_NET_LINK=reference.nn
 bump_build_json "uho-native-1.0.35" "6.0" "0.49/2.20 (22%)" "forge command" "Forge result"
 '''
             harness_path = tmp / "harness.sh"
@@ -1164,7 +1164,7 @@ bump_build_json "uho-native-1.0.35" "6.0" "0.49/2.20 (22%)" "forge command" "For
 
             subprocess.run(["bash", str(harness_path)], cwd=tmp, check=True)
 
-            self.assertFalse((tmp / "candidate.net").exists())
+            self.assertFalse((tmp / "reference.nn").exists())
 
             subject = subprocess.run(
                 ["git", "show", "--no-patch", "--format=%s", "HEAD"],
@@ -1261,7 +1261,7 @@ bump_build_json "uho-native-1.0.35" "6.0" "0.49/2.20 (22%)" "forge command" "For
             harness = source.split(DISPATCH_MARKER, 1)[0] + """
 BUILD=build.json
 ARCH=architecture.json
-PROMOTED_NET_LINK=candidate.net
+PROMOTED_NET_LINK=reference.nn
 AUTO_ADVANCE=1
 bump_build_json "native-3.0.0-rc7" "12.3" "0.50/2.20 (23%)" "forge command" "Forge result"
 """
@@ -1272,7 +1272,7 @@ bump_build_json "native-3.0.0-rc7" "12.3" "0.50/2.20 (23%)" "forge command" "For
 
             self.assertEqual(
                 "native-3.0.0-rc7.nn",
-                os.readlink(tmp / "candidate.net"),
+                os.readlink(tmp / "reference.nn"),
             )
 
             committed_json = json.loads(subprocess.run(
@@ -1338,7 +1338,7 @@ bump_build_json "native-3.0.0-rc7" "12.3" "0.50/2.20 (23%)" "forge command" "For
             harness = source.split(DISPATCH_MARKER, 1)[0] + """
 BUILD=build.json
 ARCH=architecture.json
-PROMOTED_NET_LINK=candidate.net
+PROMOTED_NET_LINK=reference.nn
 AUTO_ADVANCE=1
 ln -s uho-native-1.0.35.nn "$PROMOTED_NET_LINK"
 continue_from=uho-native-1.0.35
@@ -1351,7 +1351,7 @@ fail_build_json "uho-native-1.0.36" "-25.2" "-0.32/2.20 (-15%)" "forge command" 
 
             self.assertEqual(
                 "uho-native-1.0.35.nn",
-                os.readlink(tmp / "candidate.net"),
+                os.readlink(tmp / "reference.nn"),
             )
 
             subject = subprocess.run(

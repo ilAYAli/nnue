@@ -104,4 +104,4 @@ HOOK_EVENTS=fail,done MIN_SLOPE=0.05 SKIP_SMOKE=1 GAMES=4000 \
 44. Include SPRT Elo in the commit subject whenever a result exists.
 45. Never modify other repositories unless explicitly given permission
 46. Before a `pwa-5090` winner becomes a parent, transfer the entire `runs/{run}/` directory, verify the checkpoint SHA-256, and confirm `continue_from` resolves to the optimizer checkpoint rather than the exported-net fallback.
-47. After canonical promotion, update `candidate.net` and the Forge reference net; never point either at an active, rejected, or foreign net.
+47. Never point `reference.nn` at an active, rejected, or foreign net.

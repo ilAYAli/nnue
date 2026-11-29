@@ -56,7 +56,8 @@ SKIP_RESIDUAL_GATE=${SKIP_RESIDUAL_GATE:-0}
 QSPRT=${QSPRT:-tools/validate/sprt_net.py}
 BULLET_RESULT_VALIDATOR=${BULLET_RESULT_VALIDATOR:-tools/validate/validate_bullet_results.py}
 LC0_CALIBRATION_ATTESTOR=${LC0_CALIBRATION_ATTESTOR:-tools/validate/attest_lc0_calibration.py}
-PROMOTED_NET_LINK=${PROMOTED_NET_LINK:-$HOME/assets/nets/candidate.net}
+# The champion is the reference net: a promotion repoints this one link.
+PROMOTED_NET_LINK=${PROMOTED_NET_LINK:-$HOME/assets/nets/reference.nn}
 SPRT_ELO0=${SPRT_ELO0:-0.0}
 # H1 is deliberately wide so Forge can reject clear losses promptly.
 SPRT_ELO1=${SPRT_ELO1:-10.0}
