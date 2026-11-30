@@ -69,3 +69,5 @@
 {"candidate":"enyo-28.2.2","reference":"nn-1a298aa575a0.nnue","games":4000,"nodes":25000,"engine":"enyo_b2e0968","elo":-33.2,"ci":6.3}
 {"candidate":"enyo-28.1.3","reference":"nn-1a298aa575a0.nnue","games":4000,"nodes":25000,"engine":"enyo_b2e0968","elo":-32.1,"ci":6.3}
 {"candidate":"enyo-28.2.3","reference":"nn-1a298aa575a0.nnue","games":4000,"nodes":25000,"engine":"enyo_b2e0968","elo":-40.2,"ci":6.5}
+{"candidate":"enyo-30.0.1","reference":"nn-1a298aa575a0.nnue","games":4000,"nodes":25000,"engine":"enyo_a9dc7bd","elo":-29.4,"ci":6.5}
+{"candidate":"enyo-28.1.3","reference":"nn-1a298aa575a0.nnue","games":4000,"nodes":25000,"engine":"enyo_a9dc7bd","elo":-34.3,"ci":6.4}
