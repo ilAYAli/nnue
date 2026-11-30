@@ -483,7 +483,10 @@ startpos_gate() {
   elif [[ "$arch_mode" == layer-stacks ]]; then
     # A Stockfish-format .nnue, or architecture 26 with net_format enyo-v1.
     if [[ $(jq -r '.net_format // "nnue"' "$ARCH") == enyo-v1 ]]; then
-      grep -q 'evaluator=enyo-nnue .*architecture=2[6-8]' "$log" || fail "engine did not load the net" startpos
+      # The net header carries the run's architecture number, the A of enyo-A.P.I.
+      local net_architecture=${run#enyo-}
+      net_architecture=${net_architecture%%.*}
+      grep -Eq "evaluator=enyo-nnue .*architecture=${net_architecture}( |\$)" "$log" || fail "engine did not load the net" startpos
     else
       grep -q 'evaluator=stockfish-nnue' "$log" || fail "engine did not load the Stockfish-format net" startpos
     fi
