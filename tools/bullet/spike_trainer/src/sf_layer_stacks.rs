@@ -995,10 +995,11 @@ pub fn import_nnue(spec: Spec, bytes: &[u8]) -> Result<(Weights, String), String
 
 pub const ENYO_MAGIC: &[u8; 8] = b"ENYONNUE";
 const ENYO_FORMAT_VERSION: u32 = 1;
-// The lineage's architecture number. 26 to 28 share this container, and nets
-// exported before the header carried the lineage's number say 26.
-const ENYO_ARCHITECTURE: u32 = 28;
-const ENYO_OLDEST_ARCHITECTURE: u32 = 26;
+// The header carries the lineage's architecture number, the A of the run name
+// enyo-A.P.I, so lineages trained side by side stay apart. 26 to 29 share this
+// container; nets exported before the header carried the number say 26.
+pub const ENYO_NEWEST_ARCHITECTURE: u32 = 29;
+pub const ENYO_OLDEST_ARCHITECTURE: u32 = 26;
 const ENYO_HEADER_SIZE: usize = 40;
 
 fn fnv1a64(data: &[u8]) -> u64 {
@@ -1036,7 +1037,17 @@ fn enyo_layout(spec: Spec) -> [u32; 8] {
 /// Builds an architecture-26 net (any input set and bucket scheme) from
 /// Bullet weights. `metadata` is written as "key=value" lines in order (name,
 /// trained). The engine loads only `Spec::engine_widths`.
-pub fn export_enyo_v1(spec: Spec, weights: &Weights, metadata: &[(String, String)]) -> Result<Vec<u8>, String> {
+pub fn export_enyo_v1(
+    spec: Spec,
+    weights: &Weights,
+    metadata: &[(String, String)],
+    architecture: u32,
+) -> Result<Vec<u8>, String> {
+    if !(ENYO_OLDEST_ARCHITECTURE..=ENYO_NEWEST_ARCHITECTURE).contains(&architecture) {
+        return Err(format!(
+            "architecture {architecture} is not {ENYO_OLDEST_ARCHITECTURE}-{ENYO_NEWEST_ARCHITECTURE}"
+        ));
+    }
     let q = quantise_net(spec, weights)?;
     let mut payload = Vec::new();
     for field in enyo_layout(spec) {
@@ -1060,7 +1071,7 @@ pub fn export_enyo_v1(spec: Spec, weights: &Weights, metadata: &[(String, String
     let mut out = Vec::with_capacity(ENYO_HEADER_SIZE + meta.len() + payload.len());
     out.extend_from_slice(ENYO_MAGIC);
     out.extend_from_slice(&ENYO_FORMAT_VERSION.to_le_bytes());
-    out.extend_from_slice(&ENYO_ARCHITECTURE.to_le_bytes());
+    out.extend_from_slice(&architecture.to_le_bytes());
     out.extend_from_slice(&(meta.len() as u32).to_le_bytes());
     out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
     out.extend_from_slice(&fnv1a64(&payload).to_le_bytes());
@@ -1068,6 +1079,11 @@ pub fn export_enyo_v1(spec: Spec, weights: &Weights, metadata: &[(String, String
     out.extend_from_slice(meta.as_bytes());
     out.extend_from_slice(&payload);
     Ok(out)
+}
+
+/// The architecture number in a format-1 header, if `bytes` is an Enyo net.
+pub fn enyo_net_architecture(bytes: &[u8]) -> Option<u32> {
+    (is_enyo_net(bytes) && bytes.len() >= 16).then(|| u32::from_le_bytes(bytes[12..16].try_into().unwrap()))
 }
 
 /// Reads an architecture-26 net into Bullet weights (factorisers zero).
@@ -1081,9 +1097,9 @@ pub fn import_enyo_v1(spec: Spec, bytes: &[u8]) -> Result<(Weights, Vec<(String,
     }
     r.expect_u32(ENYO_FORMAT_VERSION, "format version")?;
     let architecture = r.u32("architecture")?;
-    if !(ENYO_OLDEST_ARCHITECTURE..=ENYO_ARCHITECTURE).contains(&architecture) {
+    if !(ENYO_OLDEST_ARCHITECTURE..=ENYO_NEWEST_ARCHITECTURE).contains(&architecture) {
         return Err(format!(
-            "net architecture {architecture} is not {ENYO_OLDEST_ARCHITECTURE}-{ENYO_ARCHITECTURE}"
+            "net architecture {architecture} is not {ENYO_OLDEST_ARCHITECTURE}-{ENYO_NEWEST_ARCHITECTURE}"
         ));
     }
     let meta_size = r.u32("metadata size")? as usize;
@@ -1532,16 +1548,30 @@ mod tests {
     }
 
     #[test]
+    fn enyo_v1_header_carries_the_given_architecture() {
+        let spec = Spec { l1: 64, l2: 4, l3: 4, input_set: InputSet::HalfKav2Hm, bucket_scheme: BucketScheme::PieceCount };
+        let weights = noisy_weights(spec);
+        for architecture in [26, 28, 29] {
+            let net = export_enyo_v1(spec, &weights, &test_metadata(), architecture).unwrap();
+            assert_eq!(enyo_net_architecture(&net), Some(architecture));
+            assert!(import_enyo_v1(spec, &net).is_ok());
+        }
+        for architecture in [25, 30] {
+            assert!(export_enyo_v1(spec, &weights, &test_metadata(), architecture).unwrap_err().contains("26-29"));
+        }
+    }
+
+    #[test]
     fn enyo_v1_export_import_export_is_identical() {
         for input_set in [InputSet::HalfKav2Hm, InputSet::EnyoHalfKa32x12] {
             let spec = Spec { l1: 64, l2: 4, l3: 4, input_set, bucket_scheme: BucketScheme::PieceCount };
-            let first = export_enyo_v1(spec, &noisy_weights(spec), &test_metadata()).unwrap();
+            let first = export_enyo_v1(spec, &noisy_weights(spec), &test_metadata(), 28).unwrap();
             assert!(is_enyo_net(&first));
             let layout = ENYO_HEADER_SIZE + u32::from_le_bytes(first[16..20].try_into().unwrap()) as usize;
             assert_eq!(u32::from_le_bytes(first[layout..layout + 4].try_into().unwrap()), input_set.layout_id());
             let (imported, metadata) = import_enyo_v1(spec, &first).unwrap();
             assert_eq!(metadata, test_metadata());
-            assert_eq!(export_enyo_v1(spec, &imported, &metadata).unwrap(), first, "{input_set:?}");
+            assert_eq!(export_enyo_v1(spec, &imported, &metadata, 28).unwrap(), first, "{input_set:?}");
             let other = Spec { input_set: if input_set == InputSet::HalfKav2Hm { InputSet::EnyoHalfKa32x12 } else { InputSet::HalfKav2Hm }, ..spec };
             assert!(import_enyo_v1(other, &first).unwrap_err().contains("input_set"));
         }
@@ -1552,12 +1582,12 @@ mod tests {
         for (l2, bucket_scheme) in [(4, BucketScheme::Phase), (8, BucketScheme::PieceCount), (8, BucketScheme::Phase)] {
             for input_set in [InputSet::HalfKav2Hm, InputSet::EnyoHalfKa32x12] {
                 let spec = Spec { l1: 64, l2, l3: 4, input_set, bucket_scheme };
-                let first = export_enyo_v1(spec, &noisy_weights(spec), &test_metadata()).unwrap();
+                let first = export_enyo_v1(spec, &noisy_weights(spec), &test_metadata(), 28).unwrap();
                 let layout = ENYO_HEADER_SIZE + u32::from_le_bytes(first[16..20].try_into().unwrap()) as usize;
                 let field = |i: usize| u32::from_le_bytes(first[layout + 4 * i..layout + 4 * i + 4].try_into().unwrap());
                 assert_eq!((field(5), field(6), field(7)), (l2 as u32, 4, bucket_scheme.layout_id()));
                 let (imported, metadata) = import_enyo_v1(spec, &first).unwrap();
-                assert_eq!(export_enyo_v1(spec, &imported, &metadata).unwrap(), first, "{spec:?}");
+                assert_eq!(export_enyo_v1(spec, &imported, &metadata, 28).unwrap(), first, "{spec:?}");
                 let other_scheme = match bucket_scheme {
                     BucketScheme::PieceCount => BucketScheme::Phase,
                     BucketScheme::Phase => BucketScheme::PieceCount,
@@ -1624,7 +1654,7 @@ mod tests {
         let spec = Spec { l1: 64, l2: 4, l3: 4, ..Spec::STOCKFISH };
         let weights = noisy_weights(spec);
         let (from_nnue, _) = import_nnue(spec, &export_nnue(spec, &weights, "test").unwrap()).unwrap();
-        let (from_enyo, _) = import_enyo_v1(spec, &export_enyo_v1(spec, &weights, &test_metadata()).unwrap()).unwrap();
+        let (from_enyo, _) = import_enyo_v1(spec, &export_enyo_v1(spec, &weights, &test_metadata(), 28).unwrap()).unwrap();
         assert_eq!(from_nnue, from_enyo);
         let enyo = Spec { input_set: InputSet::EnyoHalfKa32x12, ..spec };
         assert!(export_nnue(enyo, &initial_weights(enyo, 1), "test").is_err());

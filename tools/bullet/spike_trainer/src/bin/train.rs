@@ -713,6 +713,22 @@ fn run_name(config: &Config) -> String {
     required_string(&config.build, "run")
 }
 
+/// The A of the run name enyo-A.P.I: the architecture number its net header carries.
+fn run_architecture(config: &Config) -> u32 {
+    let run = run_name(config);
+    run_name_architecture(&run).unwrap_or_else(|| {
+        eprintln!("error: run {run} is not named enyo-A.P.I, so its net has no architecture number");
+        process::exit(2);
+    })
+}
+
+fn run_name_architecture(run: &str) -> Option<u32> {
+    let mut parts = run.strip_prefix("enyo-")?.split('.');
+    let architecture = parts.next()?.parse().ok()?;
+    let rest: Vec<&str> = parts.collect();
+    (rest.len() == 2 && rest.iter().all(|p| p.parse::<u32>().is_ok())).then_some(architecture)
+}
+
 fn out_dir(config: &Config) -> String {
     string_at(&config.build, "out")
         .map(str::to_owned)
@@ -1274,7 +1290,7 @@ fn export_layer_stacks(config: &Config, weights: &Path) -> Vec<u8> {
         sfls::export_nnue(spec, &weights, &layer_stack_description(config))
     } else {
         let metadata = vec![("name".to_string(), run_name(config)), ("trained".to_string(), utc_minute_now())];
-        sfls::export_enyo_v1(spec, &weights, &metadata)
+        sfls::export_enyo_v1(spec, &weights, &metadata, run_architecture(config))
     };
     exported.unwrap_or_else(|err| {
         eprintln!("error: layer-stacks export: {err}");
@@ -1361,7 +1377,11 @@ fn cmd_eval(args: &[String]) {
     // graph holds the net exactly.
     let (exported, roundtrip) = match read_layer_stacks(&arch, &net).1 {
         ImportedLabel::Nnue(description) => (sfls::export_nnue(spec, &weights, &description), out.join("roundtrip.nnue")),
-        ImportedLabel::EnyoV1(metadata) => (sfls::export_enyo_v1(spec, &weights, &metadata), out.join("roundtrip.nn")),
+        ImportedLabel::EnyoV1(metadata) => {
+            let source = fs::read(&net).unwrap_or_default();
+            let architecture = sfls::enyo_net_architecture(&source).unwrap_or(sfls::ENYO_OLDEST_ARCHITECTURE);
+            (sfls::export_enyo_v1(spec, &weights, &metadata, architecture), out.join("roundtrip.nn"))
+        }
     };
     let bytes = exported.unwrap_or_else(|err| {
         eprintln!("error: layer-stacks export: {err}");
@@ -4115,6 +4135,15 @@ mod tests {
             .len(),
             with_psqt,
         );
+    }
+
+    #[test]
+    fn run_name_architecture_is_the_a_of_enyo_a_p_i() {
+        assert_eq!(run_name_architecture("enyo-28.2.3"), Some(28));
+        assert_eq!(run_name_architecture("enyo-29.0.1"), Some(29));
+        for bad in ["enyo-28.2", "enyo-28.2.3-rc1", "enyo-26.0.0-rc15", "28.2.3", "enyo-x.0.1"] {
+            assert_eq!(run_name_architecture(bad), None, "{bad}");
+        }
     }
 
     #[test]

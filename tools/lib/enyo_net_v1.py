@@ -1,14 +1,14 @@
-"""Enyo net container, format version 1 (architectures 24, 25 and 26).
+"""Enyo net container, format version 1 (architectures 24, 25 and 26-29).
 
 Header (little-endian):
   0   char[8] magic "ENYONNUE"
   8   u32 format_version (1)
-  12  u32 architecture (24, 25 or 26)
+  12  u32 architecture (24, 25 or 26-29)
   16  u32 metadata_size
   20  u32 payload_size
   24  u64 FNV-1a 64 of the payload bytes as stored (8-byte LE words, then tail bytes)
   32  architectures 24/25: u8 int_l1_shift, u8 int_l2_shift, u8[6] zero
-      architecture 26: u8[8] zero (reserved)
+      architectures 26-29: u8[8] zero (reserved)
   40  metadata: UTF-8 "key=value" lines (name, trained)
 
 Payload, architecture 24:
@@ -61,9 +61,15 @@ import numpy as np
 
 MAGIC = b"ENYONNUE"
 FORMAT_VERSION = 1
-ARCHITECTURES = (24, 25, 26, 27, 28)
+ARCHITECTURES = (24, 25, 26, 27, 28, 29)
 LAYER_STACKS = 26
 HEADER = struct.Struct("<8sIIIIQBB6s")
+
+
+def is_layer_stacks(architecture: int) -> bool:
+    """Architectures from 26 on share the layer-stacks payload; the number only
+    names the lineage (enyo-A.P.I), and the widths are in the payload."""
+    return architecture >= LAYER_STACKS
 N_FEATURES = 32 * 12 * 64
 N_THREAT_FEATURES = 59_808
 N_HIDDEN = 1024
@@ -355,7 +361,7 @@ def from_nnue(data: bytes, metadata: dict[str, str] | None = None) -> tuple[NetV
 
 def to_nnue(net: NetV1, description: str) -> bytes:
     """Architecture-26 net -> Stockfish .nnue bytes."""
-    if net.architecture != LAYER_STACKS:
+    if not is_layer_stacks(net.architecture):
         raise ValueError(f"architecture {net.architecture} has no .nnue form")
     layout = net.layout
     check_layout(layout)
@@ -395,7 +401,7 @@ def payload_bytes(net: NetV1) -> bytes:
         iw = np.ascontiguousarray(net.arrays["input_weights"], dtype=np.int16).reshape(INPUT[2])
         leb = leb128_encode(iw)
         return struct.pack("<I", len(leb)) + leb + _raw(net.arrays, (THREATS,) + TAIL)
-    if net.architecture == LAYER_STACKS:
+    if is_layer_stacks(net.architecture):
         return _layer_stacks_payload(net)
     raise ValueError(f"unsupported architecture {net.architecture}")
 
@@ -403,7 +409,7 @@ def payload_bytes(net: NetV1) -> bytes:
 def container_bytes(net: NetV1) -> bytes:
     payload = payload_bytes(net)
     meta = "".join(f"{k}={v}\n" for k, v in net.metadata.items()).encode()
-    shifts = (0, 0) if net.architecture == LAYER_STACKS else (net.int_l1_shift, net.int_l2_shift)
+    shifts = (0, 0) if is_layer_stacks(net.architecture) else (net.int_l1_shift, net.int_l2_shift)
     header = HEADER.pack(MAGIC, FORMAT_VERSION, net.architecture, len(meta), len(payload),
                          fnv1a64(payload), *shifts, bytes(6))
     return header + meta + payload
@@ -443,7 +449,7 @@ def parse(data: bytes, path="net") -> NetV1:
         raise ValueError(f"{path}: checksum mismatch")
     meta = dict(line.split("=", 1) for line in data[HEADER.size:start].decode().splitlines() if "=" in line)
     arrays: dict[str, np.ndarray] = {}
-    if arch == LAYER_STACKS:
+    if is_layer_stacks(arch):
         if l1s or l2s or any(reserved):
             raise ValueError(f"{path}: header reserved bytes are not zero")
         layout, arrays = _read_layer_stacks(payload, path)
@@ -527,7 +533,7 @@ def _main() -> None:
 
     if data[:8] == MAGIC:
         net = parse(data, source)
-        if net.architecture != LAYER_STACKS:
+        if not is_layer_stacks(net.architecture):
             raise SystemExit(f"{source}: architecture {net.architecture} converts only from its v8/v12 source")
         name = net.metadata.get("name", "unnamed")
         description = a.description or f"Enyo net {name}, trained {net.metadata.get('trained', 'unknown')}."

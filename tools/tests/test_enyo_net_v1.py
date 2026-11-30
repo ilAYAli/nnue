@@ -92,3 +92,16 @@ def test_nnue_converts_losslessly_both_ways():
     assert back.architecture == v1.LAYER_STACKS
     assert back.metadata == {"name": "test", "trained": "2026-01-01T00:00Z"}
     assert v1.to_nnue(back, description) == data
+
+
+def test_layer_stacks_covers_every_architecture_from_26():
+    assert [a for a in v1.ARCHITECTURES if v1.is_layer_stacks(a)] == [26, 27, 28, 29]
+
+
+@pytest.mark.skipif(not os.environ.get("ENYO_NN_TEST_NET"),
+                    reason="ENYO_NN_TEST_NET (a layer-stacks .nn of architecture 27 or later) is not set")
+def test_later_layer_stacks_architecture_reads_and_writes_back_unchanged():
+    data = Path(os.environ["ENYO_NN_TEST_NET"]).read_bytes()
+    net = v1.parse(data)
+    assert net.architecture > v1.LAYER_STACKS
+    assert v1.container_bytes(net) == data
