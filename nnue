@@ -50,7 +50,6 @@ STOCKFISH_NET_GAMES=${STOCKFISH_NET_GAMES:-4000}
 # Fixed nodes: timed, the Stockfish net's lower speed in Enyo hides its strength.
 STOCKFISH_NET_NODES=${STOCKFISH_NET_NODES:-25000}
 STOCKFISH_NET_LEDGER=${STOCKFISH_NET_LEDGER:-benchmarks/stockfish-net.jsonl}
-STOCKFISH_NET_MIN_DELTA=${STOCKFISH_NET_MIN_DELTA:-0}
 SKIP_SF_GATE=${SKIP_SF_GATE:-0}
 SKIP_RESIDUAL_GATE=${SKIP_RESIDUAL_GATE:-0}
 QSPRT=${QSPRT:-tools/validate/sprt_net.py}
@@ -107,8 +106,7 @@ last_sprt_command=
 last_sprt_log=
 last_stockfish_line=
 stockfish_result=
-stockfish_delta=
-stockfish_upper90=
+stockfish_compare_text=
 pending_stockfish_results=
 
 fail() {
@@ -1118,6 +1116,7 @@ commit_run_result() {
   else
     subject="${accepted}.nn: rejected: Elo ${elo},LLR ${llr}"
   fi
+  [[ -n "$stockfish_compare_text" ]] && subject+="; ${stockfish_compare_text}"
   hypothesis=$(jq -r '.hypothesis // empty' "$BUILD" 2>/dev/null || printf '')
   if [[ -n "$pending_stockfish_results" ]]; then
     mkdir -p "$(dirname "$STOCKFISH_NET_LEDGER")"
@@ -1147,7 +1146,8 @@ Forge command:
 $command
 
 Result:
-$details" \
+$details${last_stockfish_line:+
+$last_stockfish_line}" \
     -- "${commit_paths[@]}" || commit_rc=$?
   if (( commit_rc != 0 )); then
     if (( commit_rc == 1 )) && git diff --cached --quiet; then
@@ -1183,7 +1183,7 @@ commit_inconclusive_run() {
   commit_inconclusive "$run" "$last_sprt_elo" "$last_sprt_llr" "$last_sprt_command" \
     "${last_sprt_line:-parent SPRT inconclusive}" \
     || fail "inconclusive build.json commit failed for $run" train
-  record_result INCONCLUSIVE "parent retained; fixed-SF report recorded"
+  record_result INCONCLUSIVE "parent retained"
   notify iteration_done train "parent SPRT inconclusive; retained parent for $run: ${last_sprt_line:-result unavailable}" "$summary_file" 1
   print_summary || true
 }
@@ -1214,6 +1214,10 @@ promoted_net_name() {
   printf '%s\n' "${target%.nn}"
 }
 
+# Results are comparable only from the same engine build: the reference
+# symlink moves on promotion, so record the binary it points to.
+engine_id() { basename "$(readlink -f "$ENGINE")"; }
+
 latest_stockfish_result() {
   local candidate=$1
   [[ -s "$STOCKFISH_NET_LEDGER" ]] || return 1
@@ -1221,10 +1225,14 @@ latest_stockfish_result() {
     --arg candidate "$candidate" \
     --arg reference "${STOCKFISH_NET##*/}" \
     --argjson games "$STOCKFISH_NET_GAMES" \
+    --argjson nodes "$STOCKFISH_NET_NODES" \
+    --arg engine "$(engine_id)" \
     '[.[] | select(
         .candidate == $candidate
         and .reference == $reference
         and .games >= $games
+        and (.nodes // 0) == $nodes
+        and .engine == $engine
         and (.valid != false)
       )] | last // empty' \
     "$STOCKFISH_NET_LEDGER"
@@ -1262,7 +1270,9 @@ run_stockfish_benchmark() {
     --argjson games "$STOCKFISH_NET_GAMES" \
     --argjson elo "$elo" \
     --argjson ci "$ci" \
-    '{candidate:$candidate, reference:$reference, games:$games, elo:$elo, ci:$ci}')
+    --argjson nodes "$STOCKFISH_NET_NODES" \
+    --arg engine "$(engine_id)" \
+    '{candidate:$candidate, reference:$reference, games:$games, nodes:$nodes, engine:$engine, elo:$elo, ci:$ci}')
 
   if [[ -n "$pending_stockfish_results" ]]; then
     pending_stockfish_results+=$'\n'
@@ -1270,92 +1280,41 @@ run_stockfish_benchmark() {
   pending_stockfish_results+=$stockfish_result
 }
 
-stockfish_net_gate() {
-  local candidate=$1 champion candidate_result champion_result
-  local candidate_elo candidate_ci champion_elo champion_ci
-
-  stockfish_delta=
-  stockfish_upper90=
-
-  section "Stockfish promotion gate"
-  candidate_result=$(latest_stockfish_result "$candidate") || candidate_result=
-  if [[ -z "$candidate_result" ]]; then
-    run_stockfish_benchmark "$candidate"
-    candidate_result=$stockfish_result
-  fi
-
-  if ! champion=$(promoted_net_name); then
-    last_stockfish_line="Stockfish gate: no existing champion; benchmarked $candidate"
-    return 0
-  fi
-
-  champion_result=$(latest_stockfish_result "$champion") || champion_result=
-  if [[ -z "$champion_result" ]]; then
-    run_stockfish_benchmark "$champion"
-    champion_result=$stockfish_result
-  fi
-
-  candidate_elo=$(jq -r '.elo' <<< "$candidate_result")
-  candidate_ci=$(jq -r '.ci' <<< "$candidate_result")
-  champion_elo=$(jq -r '.elo' <<< "$champion_result")
-  champion_ci=$(jq -r '.ci' <<< "$champion_result")
-  # Convert combined 95% CI half-widths to a one-sided 90% upper bound.
-  read -r stockfish_delta stockfish_upper90 < <(awk \
-    -v candidate="$candidate_elo" -v champion="$champion_elo" \
-    -v candidate_ci="$candidate_ci" -v champion_ci="$champion_ci" \
-    'BEGIN {
-      delta = candidate - champion
-      combined_ci = sqrt(candidate_ci * candidate_ci + champion_ci * champion_ci)
-      printf "%.1f %.1f\n", delta, delta + 0.654 * combined_ci
-    }')
-
-  last_stockfish_line="Stockfish gate: $candidate ${candidate_elo} vs $champion ${champion_elo}; delta=${stockfish_delta}, upper90=${stockfish_upper90}"
-  echo "$last_stockfish_line"
-  # Veto on the one-sided 90% upper bound, not the point estimate. Both sides
-  # are measured at STOCKFISH_NET_GAMES (default 3000), where ci is about 9, so
-  # the delta carries roughly +/-13. Testing the raw delta against 0 rejects a
-  # genuinely equal candidate half the time. This benchmark resolves gross drift,
-  # not small
-  # differences, so the gate should only fire when even the optimistic bound
-  # says the candidate is worse.
-  float_lt "$stockfish_upper90" "$STOCKFISH_NET_MIN_DELTA" && return 1
-
-  local sprt_json
-  sprt_json=$(jq -c --arg line "$last_stockfish_line" '
-    {
-      line: $line,
-      elo: (.elo | tostring),
-      llr: ("\(.llr)/\(.llr_bound)")
-    }' <<< "$candidate_result")
-  notify iteration_done stockfish_net_sprt "$last_stockfish_line" "$STOCKFISH_NET_LEDGER" 0 "$sprt_json"
-}
-
-stockfish_tie_break() {
+# Decides an inconclusive parent SPRT. Candidate and parent each play the
+# Stockfish net under identical settings; the ledger caches each result, so a
+# parent is measured once. The two runs are independent, so their 95% half
+# widths combine in quadrature: about +-9 Elo at 4000 games each. Returns 0
+# when the candidate is better beyond that, 1 when worse, 2 when undecided.
+stockfish_compare() {
   local candidate=$1 parent=$2 candidate_result parent_result
-  local candidate_elo parent_elo
+  local candidate_elo candidate_ci parent_elo parent_ci delta margin
 
   candidate_result=$(latest_stockfish_result "$candidate") || candidate_result=
-  # The candidate benchmark immediately preceding this tie-break is pending
-  # until the iteration commit. Reuse it rather than launching it again.
-  if [[ -z "$candidate_result" && -n "$stockfish_result" ]] \
-    && [[ $(jq -r '.candidate // empty' <<<"$stockfish_result") == "$candidate" ]]; then
-    candidate_result=$stockfish_result
-  fi
   if [[ -z "$candidate_result" ]]; then
     run_stockfish_benchmark "$candidate"
     candidate_result=$stockfish_result
   fi
   parent_result=$(latest_stockfish_result "$parent") || parent_result=
   if [[ -z "$parent_result" ]]; then
+    [[ -f "$HOME/assets/nets/$parent.nn" ]] || return 2
     run_stockfish_benchmark "$parent"
     parent_result=$stockfish_result
   fi
 
   candidate_elo=$(jq -r '.elo' <<< "$candidate_result")
+  candidate_ci=$(jq -r '.ci' <<< "$candidate_result")
   parent_elo=$(jq -r '.elo' <<< "$parent_result")
-  last_stockfish_line="Stockfish tie-break: $candidate ${candidate_elo} vs $parent ${parent_elo}"
+  parent_ci=$(jq -r '.ci' <<< "$parent_result")
+  read -r delta margin < <(awk -v c="$candidate_elo" -v p="$parent_elo" \
+    -v cc="$candidate_ci" -v pc="$parent_ci" \
+    'BEGIN { printf "%+.1f %.1f\n", c - p, sqrt(cc * cc + pc * pc) }')
+
+  stockfish_compare_text="vs parent at ${STOCKFISH_NET_NODES} nodes: Elo ${delta} +-${margin}"
+  last_stockfish_line="Stockfish net ${STOCKFISH_NET##*/}, ${STOCKFISH_NET_GAMES} games at ${STOCKFISH_NET_NODES} nodes: $candidate ${candidate_elo} +-${candidate_ci}, $parent ${parent_elo} +-${parent_ci}; ${stockfish_compare_text}"
   echo "$last_stockfish_line"
-  float_lt "$parent_elo" "$candidate_elo"
+  float_lt "$margin" "$delta" && return 0
+  float_lt "$delta" "-$margin" && return 1
+  return 2
 }
 
 train() {
@@ -1417,7 +1376,13 @@ train() {
     fi
   fi
   if (( sprt_rc == 2 && SKIP_SF_GATE != 1 )); then
-    run_stockfish_benchmark "$run"
+    local parent=${reference_net##*/} compare_rc=0
+    stockfish_compare "$run" "${parent%.nn}" || compare_rc=$?
+    if (( compare_rc == 1 )); then
+      commit_failed_run
+      return 0
+    fi
+    (( compare_rc == 0 )) && sprt_rc=0
   fi
   if (( sprt_rc == 2 )); then
     commit_inconclusive_run
