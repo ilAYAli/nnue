@@ -1,10 +1,10 @@
 {
-  "run": "enyo-28.2.1",
-  "hypothesis": "28.1 on more BT4-relabelled data: its 9 files plus Leela test80 2023. Does volume add to the label gain?",
+  "run": "enyo-28.2.2",
+  "hypothesis": "28.2.1 was +2.8 at 28B on 21 files: does a 44B stage use the extra data?",
   "loader": "sfbinpack",
   "batch_size": 65536,
   "batches": 1526,
-  "superbatches": 280,
+  "superbatches": 440,
   "save_rate": 20,
   "lr": 0.0002,
   "final_lr": 1.6e-08,
