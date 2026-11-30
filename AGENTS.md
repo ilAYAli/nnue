@@ -58,7 +58,7 @@ HOOK_EVENTS=fail,done GAMES=10000 \
   ./tools/validate/sprt_net.py \
   --early-stop \
   --candidate ~/assets/nets/enyo-28.1.3.nn \
-  --reference ~/assets/nets/enyo-28.0.0-rc1.nn
+  --reference ~/assets/nets/enyo-28.0.0.nn
 ```
 # If the former is inconclusive, validate the candidate against Stockfish; run the full length
 

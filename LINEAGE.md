@@ -27,13 +27,14 @@ Earlier names (all `enyo-26.0.0-rcN`) stay as committed. This table is their key
 | 26.0.0-rc14 | - | baseline | piece-count, 1024, 10B | - |
 | **26.0.0-rc15** | **26.2** | **main line** | rc9 + 28B (stage 3), full T60T70 data | +13.0 vs rc9; **+2.5 +-10.1 vs nn-1a298** (even) |
 | 26.3.0-rc1 | - | main line candidate | rc15 + 28B (stage 4) | even with rc15: +1.4 +-4.3 (6000 games); -6.5 +-9.7 vs nn-1a298; not promoted |
-| **28.0.0-rc1** | **28.0** | **main line (own architecture)** | architecture 28 = 26 with phase buckets; rc15 relabelled + 28B (rc15 recipe) | +3.3 +-4.2 vs rc15 (6000 games, non-regression); +2.5 +-10.1 vs nn-1a298 |
+| **28.0.0** | **28.0** | **main line (own architecture)** | architecture 28 = 26 with phase buckets; rc15 relabelled + 28B (rc15 recipe) | +3.3 +-4.2 vs rc15 (6000 games, non-regression); +2.5 +-10.1 vs nn-1a298 |
 | 28.1.0-rc1 | - | A/B arm A | 28.0 + 10 x 100M of the same positions relabelled by Enyo (enyo_6009577 + 28.0, 20k nodes), peak lr 5e-5, wdl 0, no skipping | rejected: -10.0 +-6.2 vs rc2 (2828 games, stopped; LOS 0.1%) |
 | 28.1.0-rc2 | - | A/B arm B (control) | identical to rc1 but with the original Stockfish labels | control; not tested vs 28.0 |
 | 27.0.0-rc1 | - | architecture test | rc9 widened to 1280 + 28B (trainer dir enyo-26.0.0-rc16 on pwa-hak) | rejected: -8.6 +-5.4 vs rc15 (equal history) |
 
 Next names:
-- Main line is now architecture 28 (phase buckets): 28.0 = enyo-28.0.0-rc1. Next main-line stage: `enyo-28.1.0-rc1`.
+- Main line is now architecture 28 (phase buckets): 28.0 = enyo-28.0.0. Next main-line stage: `enyo-28.1.0-rc1`.
+- 2026-11-30: `enyo-28.0.0-rc1` was renamed `enyo-28.0.0` (file, net header name, header architecture 26 -> 28, sprt.db); the weights are unchanged. Earlier commits, build.json history and Forge run ids keep the old name.
 - 26.3.0-rc1 (stage 4) did not improve on rc15: the training curve has flattened at about 84B positions. The next net gain needs a new idea (data, labels or architecture), not more of the same recipe.
 - Width 1280 is rejected (27.0.0-rc1: -8.6 +-5.4 vs rc15 at equal history, 3786 games); the main line stays at 1024.
 
@@ -613,11 +614,11 @@ Result: `enyo-26.0.0-rc15` (26.2, rc9 third stage) vs nn-1a298aa575a0: Elo +2.5 
 Reserved: `enyo-26.3.0-rc1` on pwa-llm (continue_from enyo-26.0.0-rc15, fourth stage, 280 x 100M, peak lr 2e-4).
 Result: `enyo-27.0.0-rc1` (architecture 27: rc9 widened to 1280 by tools/lib/widen_net.py + rc15 recipe 280 x 100M) vs `enyo-26.0.0-rc15` (1024): FAIL (gain 0..5), elo=-8.6 llr=-1.91/2.20 (-87%) los=0.1% ci=5.4 draw=30.5% games=3786/6000 tasks=1893/3000 (sprt-enyo-27.0.0-rc1-vs-enyo-26.0.0-rc15-20261124-024720, engine enyo_639b2ce, stopped near H0). Net sha256 d822c142... (pwa-llm ~/assets/nets/enyo-27.0.0-rc1.nn).
 Result: `enyo-26.3.0-rc1` (rc15 + 28B, stage 4) vs `enyo-26.0.0-rc15`: pipeline 1500 games +6.0 +-9.7 (inconclusive, 919e73ae); extended to 6000 games: +1.4 +-4.3, LLR 0.40/2.20 (sprt-enyo-26.3.0-rc1-vs-enyo-26.0.0-rc15-ext-20261124-044133). vs nn-1a298aa575a0: -6.5 +-9.7 (1500 games). Not promoted; rc15 stays the strongest net. Stage 4 brought no measurable gain.
-Reserved: `enyo-28.0.0-rc1` on pwa-llm (architecture 28: phase buckets; initialize_from rc15 relabelled to phase, 280 x 100M, peak lr 2e-4; bar: no regression vs rc15).
-Result: `enyo-28.0.0-rc1` (architecture 28: phase buckets; rc15 relabelled to phase + 280 x 100M, peak lr 2e-4) vs `enyo-26.0.0-rc15`: pipeline 1500 games +0.9 +-9.4 (inconclusive, ec2727d4); non-regression SPRT (-3..1) to 6000 games: +3.3 +-4.2, LOS 93.7% (sprt-enyo-28.0.0-rc1-vs-enyo-26.0.0-rc15-nonreg-20261124-122332). PROMOTED: 28.0, the Enyo-owned architecture and new main line. reference.net -> enyo-28.0.0-rc1.nn on all hosts.
-Result: `enyo-28.0.0-rc1` (28.0) vs nn-1a298aa575a0: Elo +2.5 +-10.1, 1500 games (sprt-enyo_7608f34-1500-20261124-132002, engine enyo_7608f34): level with the Stockfish net, like rc15.
+Reserved: `enyo-28.0.0` on pwa-llm (architecture 28: phase buckets; initialize_from rc15 relabelled to phase, 280 x 100M, peak lr 2e-4; bar: no regression vs rc15).
+Result: `enyo-28.0.0` (architecture 28: phase buckets; rc15 relabelled to phase + 280 x 100M, peak lr 2e-4) vs `enyo-26.0.0-rc15`: pipeline 1500 games +0.9 +-9.4 (inconclusive, ec2727d4); non-regression SPRT (-3..1) to 6000 games: +3.3 +-4.2, LOS 93.7% (sprt-enyo-28.0.0-rc1-vs-enyo-26.0.0-rc15-nonreg-20261124-122332). PROMOTED: 28.0, the Enyo-owned architecture and new main line. reference.net -> enyo-28.0.0.nn on all hosts.
+Result: `enyo-28.0.0` (28.0) vs nn-1a298aa575a0: Elo +2.5 +-10.1, 1500 games (sprt-enyo_7608f34-1500-20261124-132002, engine enyo_7608f34): level with the Stockfish net, like rc15.
 Result: relabel A/B on the same 100M positions (sampled from the master binpacks, same 28.0 start, same recipe, no skipping): `enyo-28.1.0-rc1` (labels from Enyo itself, enyo_6009577 + 28.0 at 20k nodes) vs `enyo-28.1.0-rc2` (original Stockfish labels): -10.0 +-6.2, LOS 0.1%, LLR -1.40/2.20 after 2828 games (sprt-enyo-28.1.0-rc1-vs-enyo-28.1.0-rc2-20261125-170704, stopped). Enyo's 20k-node labels are worse than the Stockfish labels; neither net is promoted, 28.0 stays the main line.
 Reserved: `enyo-28.1.3` on pwa-llm (continue_from 28.0, 28.0 recipe 280 x 100M, on the BT4 relabels of 8 of its 10 sources; first net named architecture.promotion.iteration).
-Result: `enyo-28.1.3` (28.0 recipe on the BT4 relabels of 8 of its 10 sources, continue_from 28.0) vs `enyo-28.0.0-rc1`: PASS, Elo +28.5 +-14.3, LLR 2.22/2.20, 1498 games (enyo-28.1.3-sprt-1500-20261129-154119, engine enyo_8531c38). PROMOTED: 28.1. reference.net -> enyo-28.1.3.nn on all hosts (sha256 b20a187ac6dbbc2c...). Leela BT4 labels, not the architecture, were the main per-node gap to nn-1a298 (~45 Elo at fixed nodes).
+Result: `enyo-28.1.3` (28.0 recipe on the BT4 relabels of 8 of its 10 sources, continue_from 28.0) vs `enyo-28.0.0`: PASS, Elo +28.5 +-14.3, LLR 2.22/2.20, 1498 games (enyo-28.1.3-sprt-1500-20261129-154119, engine enyo_8531c38). PROMOTED: 28.1. reference.net -> enyo-28.1.3.nn on all hosts (sha256 b20a187ac6dbbc2c...). Leela BT4 labels, not the architecture, were the main per-node gap to nn-1a298 (~45 Elo at fixed nodes).
 Reserved: `enyo-28.2.1` on pwa-llm (continue_from 28.1 = enyo-28.1.3, same recipe, its 9 BT4 files plus the 12 Leela test80-2023 BT4 relabels from vondele/linrock_relabel_2).
 Reserved: `enyo-28.2.2` on pwa-llm (continue_from 28.1, same 21 BT4 files as 28.2.1, stage 440 x 100M instead of 280; one variable: dose).
