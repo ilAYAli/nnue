@@ -44,4 +44,5 @@ Notes:
 ## Reservations
 
 Reserved: `enyo-29.0.1` on pwa-hak (architecture 29 = width 1280: initialize_from 28.1.3 widened to 1280, which evaluates identically; the 28.2.1 recipe: 21 BT4 files, 280 x 100M, wdl 0; reference 28.1.3).
-Reserved: `enyo-30.0.1` on pwa-llm (architecture 30 = fc0 64: initialize_from 28.1.3 widened to fc0 64, which evaluates identically; the 28.2.1 recipe: 21 BT4 files, 280 x 100M, wdl 0; reference 28.1.3).
+Reserved: `enyo-31.0.1` on pwa-llm (architecture 31 = L1 1280 + fc0 64: initialize_from 28.1.3 widened in both, which evaluates identically; the 28.2.1 recipe; reference 28.1.3).
+Reserved: `enyo-28.2.4` on pwa-5090 (continue_from 28.1, the 28.2.1 recipe; one variable: peak lr 4e-4 instead of 2e-4).
