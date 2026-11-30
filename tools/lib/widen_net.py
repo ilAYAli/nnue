@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Widen an architecture-26 net's accumulator (e.g. 1024 -> 1280) as an
-initialisation for training.
+"""Widen an architecture-26 net's accumulator (e.g. 1024 -> 1280) and/or its
+fc0 (32 -> 64) as an initialisation for training.
 
 Each perspective's accumulator is two halves whose lanes are multiplied
 pairwise (lane j of the first half with lane j of the second) to give fc0's
@@ -9,7 +9,7 @@ lanes plus +-1 noise, so they carry realistic activations. Their fc0 columns
 are zero, so the widened net evaluates exactly as its source until training
 moves those columns.
 
-usage: widen_net.py SOURCE TARGET --hidden 1280 [--name NAME] [--seed 1]
+usage: widen_net.py SOURCE TARGET [--hidden 1280] [--fc0-out 64] [--name NAME] [--seed 1]
 """
 
 import argparse
@@ -74,20 +74,74 @@ def widen(net: v1.NetV1, wide: int, seed: int) -> v1.NetV1:
     return v1.NetV1(net.architecture, net.int_l1_shift, net.int_l2_shift, dict(net.metadata), out, layout)
 
 
+def fc0_map(narrow: int, wide: int) -> tuple[np.ndarray, np.ndarray]:
+    """Source output of each wide fc0 output, and which outputs are new. The
+    outputs before the passthrough pair keep their place, the pair moves to the
+    end, and the new outputs in between copy the first ones."""
+    keep = narrow - 2
+    extra = wide - narrow
+    if extra <= 0 or keep <= 0:
+        raise ValueError(f"cannot widen fc0 {narrow} to {wide}")
+    src = np.concatenate([np.arange(keep), np.arange(extra) % keep, [narrow - 2, narrow - 1]])
+    new = np.zeros(wide, dtype=bool)
+    new[keep:keep + extra] = True
+    return src, new
+
+
+def widen_fc0(net: v1.NetV1, wide: int, seed: int) -> v1.NetV1:
+    """fc1 and fc2 get zero columns for the new outputs, so the net evaluates
+    as its source; the copies plus +-1 noise give the new outputs realistic
+    activations for training to start from."""
+    a = net.arrays
+    narrow, f1 = net.layout["fc0_out"], net.layout["fc1_out"]
+    src, new = fc0_map(narrow, wide)
+    rng = np.random.default_rng(seed)
+
+    out = dict(a)
+    out["fc0_biases"] = a["fc0_biases"][:, src].copy()
+    weights = a["fc0_weights"][:, src, :].copy()
+    noise = rng.integers(-1, 2, size=weights[:, new, :].shape)
+    weights[:, new, :] = np.clip(weights[:, new, :].astype(np.int64) + noise, -128, 127)
+    out["fc0_weights"] = weights.astype(np.int8)
+
+    # fc1 reads [sqr(fc0), crelu(fc0)]; fc2 reads that followed by fc1's pair.
+    cols = np.concatenate([src, narrow + src])
+    live = np.flatnonzero(np.concatenate([~new, ~new]))
+    stacks = net.layout["stacks"]
+    fc1 = np.zeros((stacks, f1, 2 * wide), dtype=np.int8)
+    fc1[:, :, live] = a["fc1_weights"][:, :, cols[live]]
+    out["fc1_weights"] = fc1
+    fc2 = np.zeros((stacks, 2 * wide + 2 * f1), dtype=np.int8)
+    fc2[:, live] = a["fc2_weights"][:, cols[live]]
+    fc2[:, 2 * wide:] = a["fc2_weights"][:, 2 * narrow:]
+    out["fc2_weights"] = fc2
+
+    layout = dict(net.layout, fc0_out=wide)
+    return v1.NetV1(net.architecture, net.int_l1_shift, net.int_l2_shift, dict(net.metadata), out, layout)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("source")
     ap.add_argument("target")
-    ap.add_argument("--hidden", type=int, required=True)
+    ap.add_argument("--hidden", type=int)
+    ap.add_argument("--fc0-out", type=int)
     ap.add_argument("--name")
     ap.add_argument("--seed", type=int, default=1)
     args = ap.parse_args()
+    if args.hidden is None and args.fc0_out is None:
+        ap.error("give --hidden, --fc0-out or both")
     data = Path(args.source).read_bytes()
     net = v1.parse(data, args.source) if not v1.is_nnue(data) else v1.from_nnue(data)[0]
-    wide = widen(net, args.hidden, args.seed)
+    wide = net
+    if args.hidden is not None:
+        wide = widen(wide, args.hidden, args.seed)
+    if args.fc0_out is not None:
+        wide = widen_fc0(wide, args.fc0_out, args.seed)
     wide.metadata["name"] = args.name or Path(args.target).stem
     v1.write(args.target, wide)
-    print(f"wrote {args.target}: hidden {net.layout['hidden']} -> {args.hidden}, {wide.metadata}")
+    print(f"wrote {args.target}: hidden {net.layout['hidden']} -> {wide.layout['hidden']}, "
+          f"fc0_out {net.layout['fc0_out']} -> {wide.layout['fc0_out']}, {wide.metadata}")
 
 
 if __name__ == "__main__":

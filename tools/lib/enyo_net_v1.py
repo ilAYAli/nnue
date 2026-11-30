@@ -1,14 +1,14 @@
-"""Enyo net container, format version 1 (architectures 24, 25 and 26-29).
+"""Enyo net container, format version 1 (architectures 24, 25 and 26-30).
 
 Header (little-endian):
   0   char[8] magic "ENYONNUE"
   8   u32 format_version (1)
-  12  u32 architecture (24, 25 or 26-29)
+  12  u32 architecture (24, 25 or 26-30)
   16  u32 metadata_size
   20  u32 payload_size
   24  u64 FNV-1a 64 of the payload bytes as stored (8-byte LE words, then tail bytes)
   32  architectures 24/25: u8 int_l1_shift, u8 int_l2_shift, u8[6] zero
-      architectures 26-29: u8[8] zero (reserved)
+      architectures 26-30: u8[8] zero (reserved)
   40  metadata: UTF-8 "key=value" lines (name, trained)
 
 Payload, architecture 24:
@@ -61,7 +61,7 @@ import numpy as np
 
 MAGIC = b"ENYONNUE"
 FORMAT_VERSION = 1
-ARCHITECTURES = (24, 25, 26, 27, 28, 29)
+ARCHITECTURES = (24, 25, 26, 27, 28, 29, 30)
 LAYER_STACKS = 26
 HEADER = struct.Struct("<8sIIIIQBB6s")
 
