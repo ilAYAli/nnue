@@ -996,9 +996,9 @@ pub fn import_nnue(spec: Spec, bytes: &[u8]) -> Result<(Weights, String), String
 pub const ENYO_MAGIC: &[u8; 8] = b"ENYONNUE";
 const ENYO_FORMAT_VERSION: u32 = 1;
 // The header carries the lineage's architecture number, the A of the run name
-// enyo-A.P.I, so lineages trained side by side stay apart. 26 to 30 share this
+// enyo-A.P.I, so lineages trained side by side stay apart. 26 to 31 share this
 // container; nets exported before the header carried the number say 26.
-pub const ENYO_NEWEST_ARCHITECTURE: u32 = 30;
+pub const ENYO_NEWEST_ARCHITECTURE: u32 = 31;
 pub const ENYO_OLDEST_ARCHITECTURE: u32 = 26;
 const ENYO_HEADER_SIZE: usize = 40;
 
@@ -1551,13 +1551,13 @@ mod tests {
     fn enyo_v1_header_carries_the_given_architecture() {
         let spec = Spec { l1: 64, l2: 4, l3: 4, input_set: InputSet::HalfKav2Hm, bucket_scheme: BucketScheme::PieceCount };
         let weights = noisy_weights(spec);
-        for architecture in [26, 28, 29, 30] {
+        for architecture in [26, 28, 29, 30, 31] {
             let net = export_enyo_v1(spec, &weights, &test_metadata(), architecture).unwrap();
             assert_eq!(enyo_net_architecture(&net), Some(architecture));
             assert!(import_enyo_v1(spec, &net).is_ok());
         }
-        for architecture in [25, 31] {
-            assert!(export_enyo_v1(spec, &weights, &test_metadata(), architecture).unwrap_err().contains("26-30"));
+        for architecture in [25, 32] {
+            assert!(export_enyo_v1(spec, &weights, &test_metadata(), architecture).unwrap_err().contains("26-31"));
         }
     }
 

@@ -95,7 +95,7 @@ def test_nnue_converts_losslessly_both_ways():
 
 
 def test_layer_stacks_covers_every_architecture_from_26():
-    assert [a for a in v1.ARCHITECTURES if v1.is_layer_stacks(a)] == [26, 27, 28, 29, 30]
+    assert [a for a in v1.ARCHITECTURES if v1.is_layer_stacks(a)] == [26, 27, 28, 29, 30, 31]
 
 
 @pytest.mark.skipif(not os.environ.get("ENYO_NN_TEST_NET"),
