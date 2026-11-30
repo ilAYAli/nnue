@@ -43,4 +43,4 @@ Notes:
 
 ## Reservations
 
-Reserved: `enyo-28.2.3` on pwa-llm (continue_from 28.1, the 28.2.1 recipe: 21 BT4 files, 280 x 100M; one variable: wdl 0.3 instead of 0).
+Reserved: `enyo-29.0.1` on pwa-hak (architecture 29 = width 1280: initialize_from 28.1.3 widened to 1280, which evaluates identically; the 28.2.1 recipe: 21 BT4 files, 280 x 100M, wdl 0; reference 28.1.3).
