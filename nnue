@@ -37,7 +37,18 @@ ROWS=${ROWS:-50000}
 # Optional smoke triage may stop only a catastrophically bad candidate.
 SMOKE_GAMES=${SMOKE_GAMES:-500}                    # checkpoint 1: stop if catastrophically bad
 SMOKE_FAIL_ELO=${SMOKE_FAIL_ELO:--100.0}
-GAMES=${GAMES:-10000}                              # parent SPRT cap; Forge may stop at H0/H1
+GAMES=${GAMES:-5000}                               # gate SPRT cap; Forge may stop at H0/H1
+# The gate plays the candidate against its parent at fixed nodes: one direct
+# match with the same engine on both sides, so engine changes and net speed
+# cannot enter the comparison, and Forge plays about four times as many games
+# per minute as at 10+0.1. A run still open at the cap passes on LOS.
+GATE_NODES=${GATE_NODES:-25000}
+GATE_KEEP_LOS=${GATE_KEEP_LOS:-95}
+# A different architecture also changes the net's speed: it must then not lose
+# timed games either (non-regression at 10+0.1), or a net that is better per
+# node but slower would make the engine weaker.
+TIMED_ELO0=${TIMED_ELO0:--3.0}
+TIMED_ELO1=${TIMED_ELO1:-1.0}
 SKIP_SMOKE=${SKIP_SMOKE:-1}                        # default: disable smoke checkpoints
 SPRT_POLL_SECONDS=${SPRT_POLL_SECONDS:-30}   # how often to re-read Forge status mid-run
 # Hard bound on the poll loop so a silently dead Forge run cannot hang the
@@ -50,6 +61,10 @@ STOCKFISH_NET_GAMES=${STOCKFISH_NET_GAMES:-4000}
 # Fixed nodes: timed, the Stockfish net's lower speed in Enyo hides its strength.
 STOCKFISH_NET_NODES=${STOCKFISH_NET_NODES:-25000}
 STOCKFISH_NET_LEDGER=${STOCKFISH_NET_LEDGER:-benchmarks/stockfish-net.jsonl}
+# Results measured elsewhere (the coordinator's ledger, fetched by an addon),
+# so a parent is not measured again only because this checkout is behind.
+STOCKFISH_NET_LEDGER_EXTRA=${STOCKFISH_NET_LEDGER_EXTRA:-runs/.coordinator-stockfish-net.jsonl}
+ENGINE_STATIC_JSONL=${ENGINE_STATIC_JSONL:-$HOME/assets/enyo_nnue_data/sf_labels/sf_combined_904k.val.jsonl}
 SKIP_SF_GATE=${SKIP_SF_GATE:-0}
 SKIP_RESIDUAL_GATE=${SKIP_RESIDUAL_GATE:-0}
 QSPRT=${QSPRT:-tools/validate/sprt_net.py}
@@ -58,8 +73,7 @@ LC0_CALIBRATION_ATTESTOR=${LC0_CALIBRATION_ATTESTOR:-tools/validate/attest_lc0_c
 # The champion is the reference net: a promotion repoints this one link.
 PROMOTED_NET_LINK=${PROMOTED_NET_LINK:-$HOME/assets/nets/reference.nn}
 SPRT_ELO0=${SPRT_ELO0:-0.0}
-# H1 is deliberately wide so Forge can reject clear losses promptly.
-SPRT_ELO1=${SPRT_ELO1:-10.0}
+SPRT_ELO1=${SPRT_ELO1:-5.0}
 SPRT_ALPHA=${SPRT_ALPHA:-0.10}
 SPRT_BETA=${SPRT_BETA:-0.10}
 
@@ -83,6 +97,9 @@ NNUE_NTFY=${NNUE_NTFY:-1}
 HOOK_EVENTS=${HOOK_EVENTS:-done,fail}
 export HOOK_EVENTS
 NNUE_TRAIN_LOCK_DIR=${NNUE_TRAIN_LOCK_DIR:-runs/.nnue-train.lock}
+# Optional plugins: every executable addons/*/hook sees every event. Without
+# any, the pipeline behaves exactly as on a single machine.
+ADDONS_DIR=${ADDONS_DIR:-addons}
 
 run=
 continue_from=
@@ -106,7 +123,6 @@ last_sprt_command=
 last_sprt_log=
 last_stockfish_line=
 stockfish_result=
-stockfish_compare_text=
 pending_stockfish_results=
 
 fail() {
@@ -210,10 +226,27 @@ training_build() {
   printf '%s\n' "$train_build"
 }
 
+run_addons() {
+  local event=$1 phase=$2 payload=$3 hook rc
+  [[ -d "$ADDONS_DIR" ]] || return 0
+  for hook in "$ADDONS_DIR"/*/hook; do
+    [[ -x "$hook" ]] || continue
+    rc=0
+    NNUE_EVENT=$event NNUE_PHASE=$phase NNUE_EVENT_JSON=$payload \
+    NNUE_RUN=${run:-} NNUE_RUN_DIR=${run_dir:-} \
+    NNUE_CANDIDATE_NET=${candidate_net:-} NNUE_REFERENCE_NET=${reference_net:-} \
+    NNUE_ENGINE_STATIC_JSONL=$ENGINE_STATIC_JSONL \
+    NNUE_STOCKFISH_NET_LEDGER=$STOCKFISH_NET_LEDGER \
+    NNUE_STOCKFISH_NET_LEDGER_EXTRA=$STOCKFISH_NET_LEDGER_EXTRA \
+    NNUE_TMUX_PANE=${TMUX_PANE:-} \
+      "$hook" "$event" "$phase" || rc=$?
+    # An addon never stops the pipeline; its own gate fails later if it mattered.
+    (( rc == 0 )) || echo "addon ${hook%/hook}: $event $phase returned $rc; continuing" >&2
+  done
+}
+
 notify() {
   local event=$1 phase=$2 message=$3 log=${4:-} user_notify=${5:-0} sprt_json=${6:-null}
-  [[ "$NNUE_NTFY" == 1 ]] || return 0
-  [[ -x "$EVENT_HOOK" ]] || return 0
   local payload
   payload=$(jq -cn \
     --arg event "$event" \
@@ -238,6 +271,9 @@ notify() {
       good_news:($event == "iteration_done" and $user_notify)
     }
     | if $sprt == null then . else .sprt = $sprt end')
+  run_addons "$event" "$phase" "$payload"
+  [[ "$NNUE_NTFY" == 1 ]] || return 0
+  [[ -x "$EVENT_HOOK" ]] || return 0
   NNUE_RUN_EVENT_JSON=$payload NNUE_HOOK_EVENTS="${HOOK_EVENTS:-$HOOK_EVENTS}" "$EVENT_HOOK" >/dev/null 2>&1 || true
 }
 
@@ -545,7 +581,7 @@ static_gate() {
   )
   if [[ "$mode" == reckless || "$mode" == layer-stacks ]]; then
     local engine_static_jsonl
-    engine_static_jsonl=${ENGINE_STATIC_JSONL:-$HOME/assets/enyo_nnue_data/sf_labels/sf_combined_904k.val.jsonl}
+    engine_static_jsonl=$ENGINE_STATIC_JSONL
     [[ -f "$engine_static_jsonl" ]] \
       || fail "missing engine static JSONL: $engine_static_jsonl" static_eval
     "$PYTHON" tools/validate/eval_jsonl_engine.py \
@@ -885,7 +921,7 @@ forge_worker_setup_complete() {
 }
 
 run_sprt_once() {
-  local label=$1 sprt_games=$2 stage=$3
+  local label=$1 sprt_games=$2 stage=$3 nodes=${4:-} elo0=${5:-$SPRT_ELO0} elo1=${6:-$SPRT_ELO1}
   last_sprt_log="$log_dir/05-${label}-${sprt_games}.log"
   notify phase_start "$stage" "SPRT $label $run vs $(reference_label)" "$last_sprt_log" 0
   section "$label"
@@ -938,12 +974,16 @@ run_sprt_once() {
       --candidate-net "$remote_candidate_net"
       --reference-net "$remote_reference_net"
       --games "$sprt_games"
-      --elo0 "$SPRT_ELO0"
-      --elo1 "$SPRT_ELO1"
+      --elo0 "$elo0"
+      --elo1 "$elo1"
       --alpha "$SPRT_ALPHA"
       --beta "$SPRT_BETA"
     )
-    forge_cmd+=(--comment "$run vs $(reference_label)")
+    if [[ -n "$nodes" ]]; then
+      forge_cmd+=(--nodes "$nodes" --comment "$run vs $(reference_label), $nodes nodes")
+    else
+      forge_cmd+=(--comment "$run vs $(reference_label), 10+0.1")
+    fi
     last_sprt_command=$(quote_cmd "${forge_cmd[@]}")
     if ! "${forge_cmd[@]}" 2>&1 | tee "$last_sprt_log"; then
       fail "could not launch Forge SPRT for $run ($forge_run)" sprt
@@ -970,11 +1010,12 @@ run_sprt_once() {
     --reference-net "$reference_net"
     --candidate-net "$candidate_net"
     --games "$sprt_games"
-    --elo0 "$SPRT_ELO0"
-    --elo1 "$SPRT_ELO1"
+    --elo0 "$elo0"
+    --elo1 "$elo1"
     --alpha "$SPRT_ALPHA"
     --beta "$SPRT_BETA"
   )
+  [[ -z "$nodes" ]] || sprt_cmd+=(--nodes "$nodes")
   last_sprt_command=$(quote_cmd "${sprt_cmd[@]}")
   "${sprt_cmd[@]}" \
     2>&1 | tee "$last_sprt_log" \
@@ -989,6 +1030,12 @@ run_sprt_once() {
   [[ -n "$last_sprt_llr" ]] || fail "could not parse SPRT LLR" sprt
 }
 
+net_architecture() {
+  [[ "$(head -c 8 "$1" 2>/dev/null)" == ENYONNUE ]] || { echo foreign; return; }
+  od -An -tu4 -j12 -N4 "$1" | tr -d ' '
+}
+
+# Returns 0 pass, 1 rejected, 2 not shown better (parent retained).
 sprt_gate() {
   load_config
   validate_parent_sprt_games
@@ -996,89 +1043,76 @@ sprt_gate() {
   show_config
   [[ -f "$reference_net" ]] || fail "missing reference net: $reference_net" sprt
   [[ -f "$candidate_net" ]] || fail "missing candidate net: $candidate_net" sprt
-
-  if [[ "$SKIP_SMOKE" == 1 ]]; then
-    printf '  ┌─────────────────────────────────────\n'
-    printf '  │ \033[1;33m→ SKIP\033[0m  checkpoints disabled, full %s games\n' "$GAMES"
-    printf '  └─────────────────────────────────────\n'
-  else
-    printf '  ┌─────────────────────────────────────\n'
-    printf '  │ \033[1;33m→ RUN\033[0m  %s games, Forge decides on llr (elo1=%s)\n' \
-      "$GAMES" "$SPRT_ELO1"
-    printf '  └─────────────────────────────────────\n'
-  fi
+  printf '  ┌─────────────────────────────────────\n'
+  printf '  │ \033[1;33m→ RUN\033[0m  vs parent at %s nodes, SPRT [%s, %s], cap %s games, LOS >= %s%% at the cap\n' \
+    "$GATE_NODES" "$SPRT_ELO0" "$SPRT_ELO1" "$GAMES" "$GATE_KEEP_LOS"
+  printf '  └─────────────────────────────────────\n'
 
   local sprt_rc=0
-  if [[ "$SKIP_SMOKE" != 1 && "$GAMES" -lt 4000 ]]; then
-    run_sprt_once screen "$GAMES" sprt || sprt_rc=$?
-    (( sprt_rc == 0 )) || return 1
-    if smoke_sprt_failed "$last_sprt_elo"; then
-      printf '  ┌─────────────────────────────────────\n'
-      printf '  │ \033[1;31m✗ REJECT\033[0m  catastrophic screen: %s\n' "${last_sprt_line:-result unavailable}"
-      printf '  └─────────────────────────────────────\n'
-      notify_sprt phase_done sprt "SPRT rejected for $run: ${last_sprt_line:-result unavailable}" "$last_sprt_log" 1
-      return 1
-    fi
-  fi
-
-  sprt_rc=0
-  run_sprt_once sprt "$GAMES" sprt || sprt_rc=$?
+  run_sprt_once sprt "$GAMES" sprt "$GATE_NODES" || sprt_rc=$?
   if (( sprt_rc == 3 )); then
-    printf '  ┌─────────────────────────────────────\n'
-    printf '  │ \033[1;31m✗ REJECT\033[0m  %s\n' "$last_sprt_line"
-    printf '  └─────────────────────────────────────\n'
-    notify_sprt phase_done sprt "SPRT stopped early for $run: $last_sprt_line" "$last_sprt_log" 1
+    gate_verdict REJECT "stopped early: $last_sprt_line"
     return 1
   fi
   (( sprt_rc == 0 )) || return 1
   if full_sprt_rejected; then
-    printf '  ┌─────────────────────────────────────\n'
-    printf '  │ \033[1;31m✗ REJECT\033[0m  sprt (%s)\n' "$full_sprt_label"
-    printf '  └─────────────────────────────────────\n'
-    notify_sprt phase_done sprt "SPRT rejected for $run: $last_sprt_line" "$last_sprt_log" 1
+    gate_verdict REJECT "per node: $full_sprt_label"
     return 1
   fi
   if ! full_sprt_pass; then
-    printf '  ┌─────────────────────────────────────\n'
-    printf '  │ \033[1;33m→ INCONCLUSIVE\033[0m  %s\n' "${last_sprt_line:-result unavailable}"
-    printf '  └─────────────────────────────────────\n'
-    notify_sprt phase_done sprt "SPRT inconclusive for $run: ${last_sprt_line:-result unavailable}" "$last_sprt_log" 0
-    return 2
+    if [[ -n "${last_sprt_los:-}" ]] && float_ge "$last_sprt_los" "$GATE_KEEP_LOS"; then
+      full_sprt_label="open at the cap, LOS ${last_sprt_los}%"
+    else
+      gate_verdict INCONCLUSIVE "per node: LOS ${last_sprt_los:-?}% < ${GATE_KEEP_LOS}% at the cap"
+      return 2
+    fi
   fi
-  printf '  ┌─────────────────────────────────────\n'
-  printf '  │ \033[1;32m✓ PASS\033[0m  sprt (%s)\n' "$full_sprt_label"
-  result_pass "elo" "$last_sprt_elo" "llr" "$last_sprt_llr"
-  printf '  └─────────────────────────────────────\n'
-  notify_sprt phase_done sprt "SPRT passed for $run: $last_sprt_line" "$last_sprt_log" 0
-}
-full_sprt_gate() {
-  load_config
-  validate_parent_sprt_games
-  section sprt
-  show_config
-  [[ -f "$reference_net" ]] || fail "missing reference net: $reference_net" sprt
-  [[ -f "$candidate_net" ]] || fail "missing candidate net: $candidate_net" sprt
+  local node_elo=$last_sprt_elo node_llr=$last_sprt_llr node_line=$last_sprt_line
+  local node_command=$last_sprt_command node_label=$full_sprt_label
 
-  run_sprt_once sprt "$GAMES" sprt
-  if full_sprt_rejected; then
-    printf '  ┌─────────────────────────────────────\n'
-    printf '  │ \033[1;31m✗ REJECT\033[0m  sprt (%s)\n' "$full_sprt_label"
-    printf '  └─────────────────────────────────────\n'
-    notify_sprt phase_done sprt "SPRT rejected for $run: $last_sprt_line" "$last_sprt_log" 1
-    return 1
+  local cand_arch parent_arch
+  cand_arch=$(net_architecture "$candidate_net"); parent_arch=$(net_architecture "$reference_net")
+  if [[ "$cand_arch" != "$parent_arch" ]]; then
+    printf '  │ architecture %s -> %s: timed non-regression at 10+0.1, SPRT [%s, %s]\n' \
+      "$parent_arch" "$cand_arch" "$TIMED_ELO0" "$TIMED_ELO1"
+    sprt_rc=0
+    run_sprt_once timed "$GAMES" sprt "" "$TIMED_ELO0" "$TIMED_ELO1" || sprt_rc=$?
+    (( sprt_rc == 0 || sprt_rc == 3 )) || return 1
+    local timed_line=$last_sprt_line
+    if (( sprt_rc == 3 )) || full_sprt_rejected || { ! full_sprt_pass && float_le "${last_sprt_llr%%/*}" 0; }; then
+      last_sprt_line="$node_line; timed: $timed_line"
+      gate_verdict REJECT "better per node ($node_label) but weaker timed"
+      return 1
+    fi
+    last_sprt_elo=$node_elo; last_sprt_llr=$node_llr; last_sprt_command=$node_command
+    last_sprt_line="$node_line; timed non-regression: $timed_line"
   fi
-  if ! full_sprt_pass; then
-    printf '  ┌─────────────────────────────────────\n'
-    printf '  │ \033[1;33m→ INCONCLUSIVE\033[0m  %s\n' "${last_sprt_line:-result unavailable}"
-    printf '  └─────────────────────────────────────\n'
-    notify_sprt phase_done sprt "SPRT inconclusive for $run: ${last_sprt_line:-result unavailable}" "$last_sprt_log" 0
-    return 2
-  fi
+  full_sprt_label=$node_label
+  gate_verdict PASS "$full_sprt_label"
+}
+
+gate_verdict() {
+  local verdict=$1 why=$2
   printf '  ┌─────────────────────────────────────\n'
-  printf '  │ \033[1;32m✓ PASS\033[0m  sprt (%s)\n' "$full_sprt_label"
-  result_pass "elo" "$last_sprt_elo" "llr" "$last_sprt_llr"
-  printf '  └─────────────────────────────────────\n'
-  notify_sprt phase_done sprt "SPRT passed for $run: $last_sprt_line" "$last_sprt_log" 0
+  case $verdict in
+    PASS)
+      printf '  │ \033[1;32m✓ PASS\033[0m  %s\n' "$why"
+      result_pass "elo" "$last_sprt_elo" "llr" "$last_sprt_llr"
+      printf '  └─────────────────────────────────────\n'
+      notify_sprt phase_done sprt "SPRT passed for $run: $last_sprt_line" "$last_sprt_log" 0 ;;
+    REJECT)
+      printf '  │ \033[1;31m✗ REJECT\033[0m  %s\n' "$why"
+      printf '  └─────────────────────────────────────\n'
+      notify_sprt phase_done sprt "SPRT rejected for $run: $last_sprt_line" "$last_sprt_log" 1 ;;
+    *)
+      printf '  │ \033[1;33m→ INCONCLUSIVE\033[0m  %s\n' "$why"
+      printf '  └─────────────────────────────────────\n'
+      notify_sprt phase_done sprt "SPRT inconclusive for $run: ${last_sprt_line:-result unavailable}" "$last_sprt_log" 0 ;;
+  esac
+}
+
+full_sprt_gate() {
+  sprt_gate
 }
 
 validate_parent_sprt_games() {
@@ -1119,7 +1153,6 @@ commit_run_result() {
   else
     subject="${accepted}.nn: rejected: Elo ${elo},LLR ${llr}"
   fi
-  [[ -n "$stockfish_compare_text" ]] && subject+="; ${stockfish_compare_text}"
   hypothesis=$(jq -r '.hypothesis // empty' "$BUILD" 2>/dev/null || printf '')
   if [[ -n "$pending_stockfish_results" ]]; then
     mkdir -p "$(dirname "$STOCKFISH_NET_LEDGER")"
@@ -1222,8 +1255,10 @@ promoted_net_name() {
 engine_id() { basename "$(readlink -f "$ENGINE")"; }
 
 latest_stockfish_result() {
-  local candidate=$1
-  [[ -s "$STOCKFISH_NET_LEDGER" ]] || return 1
+  local candidate=$1 ledgers=()
+  [[ -s "$STOCKFISH_NET_LEDGER" ]] && ledgers+=("$STOCKFISH_NET_LEDGER")
+  [[ -s "$STOCKFISH_NET_LEDGER_EXTRA" ]] && ledgers+=("$STOCKFISH_NET_LEDGER_EXTRA")
+  (( ${#ledgers[@]} )) || return 1
   jq -sc \
     --arg candidate "$candidate" \
     --arg reference "${STOCKFISH_NET##*/}" \
@@ -1238,7 +1273,7 @@ latest_stockfish_result() {
         and .engine == $engine
         and (.valid != false)
       )] | last // empty' \
-    "$STOCKFISH_NET_LEDGER"
+    "${ledgers[@]}"
 }
 
 run_stockfish_benchmark() {
@@ -1283,42 +1318,6 @@ run_stockfish_benchmark() {
   pending_stockfish_results+=$stockfish_result
 }
 
-# Decides an inconclusive parent SPRT. Candidate and parent each play the
-# Stockfish net under identical settings; the ledger caches each result, so a
-# parent is measured once. The two runs are independent, so their 95% half
-# widths combine in quadrature: about +-9 Elo at 4000 games each. Returns 0
-# when the candidate is better beyond that, 1 when worse, 2 when undecided.
-stockfish_compare() {
-  local candidate=$1 parent=$2 candidate_result parent_result
-  local candidate_elo candidate_ci parent_elo parent_ci delta margin
-
-  candidate_result=$(latest_stockfish_result "$candidate") || candidate_result=
-  if [[ -z "$candidate_result" ]]; then
-    run_stockfish_benchmark "$candidate"
-    candidate_result=$stockfish_result
-  fi
-  parent_result=$(latest_stockfish_result "$parent") || parent_result=
-  if [[ -z "$parent_result" ]]; then
-    [[ -f "$HOME/assets/nets/$parent.nn" ]] || return 2
-    run_stockfish_benchmark "$parent"
-    parent_result=$stockfish_result
-  fi
-
-  candidate_elo=$(jq -r '.elo' <<< "$candidate_result")
-  candidate_ci=$(jq -r '.ci' <<< "$candidate_result")
-  parent_elo=$(jq -r '.elo' <<< "$parent_result")
-  parent_ci=$(jq -r '.ci' <<< "$parent_result")
-  read -r delta margin < <(awk -v c="$candidate_elo" -v p="$parent_elo" \
-    -v cc="$candidate_ci" -v pc="$parent_ci" \
-    'BEGIN { printf "%+.1f %.1f\n", c - p, sqrt(cc * cc + pc * pc) }')
-
-  stockfish_compare_text="vs parent at ${STOCKFISH_NET_NODES} nodes: Elo ${delta} +-${margin}"
-  last_stockfish_line="Stockfish net ${STOCKFISH_NET##*/}, ${STOCKFISH_NET_GAMES} games at ${STOCKFISH_NET_NODES} nodes: $candidate ${candidate_elo} +-${candidate_ci}, $parent ${parent_elo} +-${parent_ci}; ${stockfish_compare_text}"
-  echo "$last_stockfish_line"
-  float_lt "$margin" "$delta" && return 0
-  float_lt "$delta" "-$margin" && return 1
-  return 2
-}
 
 train() {
   need jq
@@ -1378,18 +1377,14 @@ train() {
       return 0
     fi
   fi
-  if (( sprt_rc == 2 && SKIP_SF_GATE != 1 )); then
-    local parent=${reference_net##*/} compare_rc=0
-    stockfish_compare "$run" "${parent%.nn}" || compare_rc=$?
-    if (( compare_rc == 1 )); then
-      commit_failed_run
-      return 0
-    fi
-    (( compare_rc == 0 )) && sprt_rc=0
-  fi
   if (( sprt_rc == 2 )); then
     commit_inconclusive_run
     return 0
+  fi
+  # Progress toward the fixed target only; the gate above has decided.
+  if (( SKIP_SF_GATE != 1 )) && ! latest_stockfish_result "$run" | grep -q .; then
+    run_stockfish_benchmark "$run"
+    last_stockfish_line="Stockfish net ${STOCKFISH_NET##*/}, $STOCKFISH_NET_GAMES games at $STOCKFISH_NET_NODES nodes (progress only): $run $(jq -r '"\(.elo) +-\(.ci)"' <<< "$stockfish_result")"
   fi
   commit_pass "$run" "$last_sprt_elo" "$last_sprt_llr" "$last_sprt_command" "${last_sprt_line:-passed sprt}" \
     || fail "build.json commit failed for $run" train
@@ -1419,17 +1414,16 @@ Usage:
   ./nnue status
 
 Useful overrides:
-  STOCKFISH_NET_GAMES=4000 ./nnue train
   REFERENCE_NET=$HOME/assets/nets/other.nn ./nnue sprt
-  SKIP_SMOKE=1 GAMES=800 ./nnue train
-  SMOKE_GAMES=400 SMOKE_FAIL_ELO=-100 ./nnue sprt
-  GAMES=10000 CONCURRENCY=8 THREADS=1 ./nnue sprt
+  GAMES=5000 CONCURRENCY=8 THREADS=1 ./nnue sprt
+  SKIP_SF_GATE=1 ./nnue train  # skip the nn-1a298 progress measurement
 
-SPRT checkpoints:
+Gate (candidate vs parent, same engine):
+  GATE_NODES=25000             fixed nodes per move, SPRT [SPRT_ELO0, SPRT_ELO1] = [0, 5]
+  GAMES=5000                   cap; a run still open at the cap passes when LOS >= GATE_KEEP_LOS (95)
+  TIMED_ELO0=-3 TIMED_ELO1=1   when the architecture changes: timed 10+0.1 non-regression too
+  STOCKFISH_NET_GAMES=4000     a passing net is measured once against nn-1a298 (progress only)
   SMOKE_GAMES=500              reject only a catastrophic net (elo <= SMOKE_FAIL_ELO)
-  SPRT_ELO1=10                 H1 threshold
-  GAMES=10000                  final parent-SPRT cap; Forge may stop at H0/H1
-  SKIP_SMOKE=0 ./nnue train    # enable the optional smoke checkpoint
   FORCE=1 ./nnue train         # regenerate and revalidate; never reuse prior run artifacts
   MOVE_GATE_STRICT=1 ./nnue gates
 

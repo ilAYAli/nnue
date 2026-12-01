@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Forge reads nets on the coordinator, and the gates expect the coordinator's
+# data; a pipeline on another host has neither unless they are copied.
+set -uo pipefail
+event=$1 phase=$2
+coordinator=${NNUE_FORGE_COORDINATOR:-pwa-llm}
+test "$(hostname -s)" != "$coordinator" || exit 0
+test "$event" = phase_start || exit 0
+ssh_c() { ssh -o ConnectTimeout=15 -o BatchMode=yes "$coordinator" "$@"; }
+
+under_home() {
+    case $1 in "$HOME"/*) printf '%s\n' "${1#"$HOME"/}" ;; *) return 1 ;; esac
+}
+
+fetch() {
+    local path=$1 rel
+    test -s "$path" && return 0
+    rel=$(under_home "$path") || { echo "addon coordinator-sync: $path is outside \$HOME; not fetched"; return 1; }
+    mkdir -p "$(dirname "$path")"
+    rsync -aL "$coordinator:$rel" "$path" && echo "addon coordinator-sync: fetched $rel from $coordinator"
+}
+
+push_net() {
+    local path=$1 rel local_sha remote_sha
+    test -s "$path" || return 0
+    rel=$(under_home "$path") || return 1
+    local_sha=$(sha256sum < "$path" | cut -c1-64)
+    remote_sha=$(ssh_c "test -s $rel && sha256sum < $rel | cut -c1-64" 2>/dev/null || true)
+    if test -z "$remote_sha"; then
+        ssh_c "mkdir -p $(dirname "$rel")" && rsync -a "$path" "$coordinator:$rel" \
+            && echo "addon coordinator-sync: copied $rel to $coordinator"
+    elif test "$remote_sha" != "$local_sha"; then
+        echo "addon coordinator-sync: $coordinator has a different $rel; not overwritten" >&2
+        return 1
+    fi
+}
+
+case $phase in
+    static_eval)
+        fetch "${NNUE_ENGINE_STATIC_JSONL:?}" ;;
+    sprt|screen)
+        push_net "${NNUE_CANDIDATE_NET:-}"
+        if test -n "${NNUE_STOCKFISH_NET_LEDGER_EXTRA:-}"; then
+            mkdir -p "$(dirname "$NNUE_STOCKFISH_NET_LEDGER_EXTRA")"
+            rsync -a "$coordinator:code/chess/nnue/benchmarks/stockfish-net.jsonl" "$NNUE_STOCKFISH_NET_LEDGER_EXTRA" \
+                && echo "addon coordinator-sync: fetched the coordinator's Stockfish-net ledger"
+        fi ;;
+esac
