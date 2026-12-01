@@ -512,11 +512,11 @@ startpos_gate() {
       || fail "engine did not load legacy direct NNUE" startpos
   elif [[ "$arch_mode" == layer-stacks ]]; then
     # A Stockfish-format .nnue, or with net_format enyo-v1 an Enyo net whose
-    # format-3 header carries architecture.json's architecture number.
+    # format-3 header carries the run's architecture number, the A of enyo-A.P.I.
     if [[ $(jq -r '.net_format // "nnue"' "$ARCH") == enyo-v1 ]]; then
       local want_architecture header
-      want_architecture=$(jq -r '.architecture // empty' "$ARCH")
-      [[ -n "$want_architecture" ]] || fail "architecture.json has no architecture number" startpos
+      want_architecture=${run#enyo-}
+      want_architecture=${want_architecture%%.*}
       header=$(od -An -tu4 -j8 -N8 "$candidate_net" | xargs)
       [[ "$(head -c 8 "$candidate_net")" == ENYONNUE && "$header" == "3 $want_architecture" ]] \
         || fail "net header has format/architecture '$header', expected '3 $want_architecture'" startpos

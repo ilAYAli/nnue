@@ -9,8 +9,8 @@ lanes plus +-1 noise, so they carry realistic activations. Their fc0 columns
 are zero, so the widened net evaluates exactly as its source until training
 moves those columns.
 
-The target is a format-3 net labelled with the new architecture.json's
---architecture number.
+The target is a format-3 net labelled --architecture, the A of the run
+name that trains from it.
 
 usage: widen_net.py SOURCE TARGET --architecture A [--hidden 1280] [--fc0-out 64] [--name NAME] [--seed 1]
 """

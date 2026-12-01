@@ -3,7 +3,7 @@
 Header (little-endian):
   0   char[8] magic "ENYONNUE"
   8   u32 format_version (3; 1 is read too, to convert old nets)
-  12  u32 architecture (24, 25, or from 26 on architecture.json's "architecture",
+  12  u32 architecture (24, 25, or from 26 on the A of the run name enyo-A.P.I,
       a label: the layout block says what the network is)
   16  u32 metadata_size
   20  u32 payload_size
@@ -71,7 +71,8 @@ HEADER = struct.Struct("<8sIIIIQBB6s")
 
 def is_layer_stacks(architecture: int) -> bool:
     """Architectures from 26 on share the layer-stacks payload; the number only
-    labels architecture.json's layout, which the payload's layout block holds."""
+    labels the lineage (the A of enyo-A.P.I); the payload's layout block
+    says what the network is."""
     return architecture >= LAYER_STACKS
 N_FEATURES = 32 * 12 * 64
 N_THREAT_FEATURES = 59_808
@@ -527,7 +528,7 @@ def _main() -> None:
     ap.add_argument("source")
     ap.add_argument("target")
     ap.add_argument("--architecture", type=int,
-                    help="architecture number (architecture.json's) of a layer-stacks Enyo net written")
+                    help="architecture number (the A of the run name) of a layer-stacks Enyo net written")
     ap.add_argument("--name", help="metadata name (default: target file stem)")
     ap.add_argument("--trained", help="metadata trained time (default: source mtime, UTC)")
     ap.add_argument("--description", help=".nnue description when writing a .nnue "
@@ -563,7 +564,7 @@ def _main() -> None:
 
     if is_nnue(data):
         if not a.architecture:
-            raise SystemExit(f"{source}: give --architecture (architecture.json's) for the Enyo net")
+            raise SystemExit(f"{source}: give --architecture (the A of the run name) for the Enyo net")
         net, description = from_nnue(data, metadata)
         net.architecture = a.architecture
         if to_nnue(net, description) != data:

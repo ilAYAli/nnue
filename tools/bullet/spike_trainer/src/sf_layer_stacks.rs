@@ -994,8 +994,8 @@ pub fn import_nnue(spec: Spec, bytes: &[u8]) -> Result<(Weights, String), String
 // src/nnue/enyo/enyo_nn_loader.cpp)
 
 pub const ENYO_MAGIC: &[u8; 8] = b"ENYONNUE";
-// architecture.json defines the network once: its "architecture" number goes
-// into the header as a label, its layout into the block that starts the
+// The header carries the run's architecture number (the A of enyo-A.P.I) as a
+// label; architecture.json's layout goes into the block that starts the
 // payload, which is what the engine and this reader go by.
 const ENYO_FORMAT_VERSION: u32 = 3;
 const ENYO_HEADER_SIZE: usize = 40;
