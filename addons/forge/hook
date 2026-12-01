@@ -1,99 +1,17 @@
 #!/usr/bin/env bash
 # Training saturates the host; Forge games on it would slow both and skew
-# their timing.
+# their timing. Forge resolves this machine (self) and leaves a hold with
+# another reason in place (--own).
 set -uo pipefail
 event=$1 phase=$2
-coordinator=${NNUE_FORGE_COORDINATOR:-pwa-llm}
-hold_for=${NNUE_FORGE_HOLD_FOR:-24h}
+command -v forge >/dev/null || exit 0
 reason="nnue ${NNUE_RUN:-unknown} training"
 marker=${NNUE_RUN_DIR:-runs/${NNUE_RUN:-unknown}}/.forge-hold
 
-# Every Forge command goes through the coordinator, which owns the holds.
-coord() {
-    if test "$(hostname -s)" = "$coordinator"; then
-        bash -s
-    else
-        ssh -o ConnectTimeout=15 -o BatchMode=yes "$coordinator" bash -s
-    fi
-}
-
-local_addresses() {
-    if command -v ip >/dev/null; then
-        ip -4 -o addr show | awk '{sub(/\/.*/, "", $4); print $4}'
-    else
-        ifconfig | awk '$1 == "inet" {print $2}'
-    fi
-}
-
-# Forge names workers by the host names in its workers.json, which need not be
-# this machine's own hostname (pwa-hak is hsandsma-legion-pro).
-worker_name() {
-    if test -n "${NNUE_FORGE_WORKER:-}"; then
-        echo "$NNUE_FORGE_WORKER"
-        return
-    fi
-    local addresses
-    addresses=$(local_addresses | grep -v '^127\.' | tr '\n' ' ')
-    coord <<SH
-python3 - $addresses <<'PY'
-import json, os, socket, sys
-mine = set(sys.argv[1:])
-workers = json.load(open(os.path.expanduser("~/.config/forge/workers.json")))["workers"]
-for w in workers:
-    try:
-        if mine & set(socket.gethostbyname_ex(w["host"])[2]):
-            print(w["host"])
-            break
-    except OSError:
-        pass
-PY
-SH
-}
-
-hold_reason() {
-    coord <<SH
-python3 -c 'import json, os; h = json.load(open(os.path.expanduser("~/code/chess/forge/runs/holds.json"))).get("holds", {}); print(h.get("$1", {}).get("reason", ""))'
-SH
-}
-
-hold() {
-    local worker current
-    worker=$(worker_name 2>/dev/null) || worker=
-    if test -z "$worker"; then
-        echo "addon forge: this host is not a Forge worker on $coordinator (or $coordinator is unreachable); nothing held"
-        return 0
-    fi
-    # Someone else's hold (lichess, a manual one) stays, and is never released here.
-    current=$(hold_reason "$worker") || return 1
-    if test -n "$current" && test "$current" != "$reason"; then
-        echo "addon forge: $worker is already held for '$current'; left as it is"
-        return 0
-    fi
-    coord <<SH | tail -1
-forge worker set $(printf '%q' "$worker:0") --reason $(printf '%q' "$reason") --for $hold_for
-SH
-    mkdir -p "$(dirname "$marker")" && printf '%s\n' "$worker" > "$marker"
-    echo "addon forge: $worker held out of Forge while ${NNUE_RUN:-the run} trains (auto-release after $hold_for)"
-}
-
-release() {
-    test -f "$marker" || return 0
-    local worker current
-    worker=$(cat "$marker")
-    current=$(hold_reason "$worker") || return 1
-    if test "$current" = "$reason"; then
-        coord <<SH | tail -1
-forge worker set $(printf '%q' "$worker:max")
-SH
-        echo "addon forge: $worker back in Forge"
-    elif test -n "$current"; then
-        echo "addon forge: $worker is held for '$current', not by this run; left as it is"
-    fi
+if [ "$event" = phase_start ] && [ "$phase" = train ]; then
+    forge worker set self:0 --reason "$reason" --for "${NNUE_FORGE_HOLD_FOR:-24h}" --own | tail -1 \
+        && mkdir -p "$(dirname "$marker")" && touch "$marker"
+elif [ -f "$marker" ]; then
+    forge worker set self:max --reason "$reason" --own | tail -1
     rm -f "$marker"
-}
-
-if test "$event" = phase_start && test "$phase" = train; then
-    hold
-else
-    release
 fi

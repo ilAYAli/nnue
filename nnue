@@ -61,9 +61,6 @@ STOCKFISH_NET_GAMES=${STOCKFISH_NET_GAMES:-4000}
 # Fixed nodes: timed, the Stockfish net's lower speed in Enyo hides its strength.
 STOCKFISH_NET_NODES=${STOCKFISH_NET_NODES:-25000}
 STOCKFISH_NET_LEDGER=${STOCKFISH_NET_LEDGER:-benchmarks/stockfish-net.jsonl}
-# Results measured elsewhere (the coordinator's ledger, fetched by an addon),
-# so a parent is not measured again only because this checkout is behind.
-STOCKFISH_NET_LEDGER_EXTRA=${STOCKFISH_NET_LEDGER_EXTRA:-runs/.coordinator-stockfish-net.jsonl}
 ENGINE_STATIC_JSONL=${ENGINE_STATIC_JSONL:-$HOME/assets/enyo_nnue_data/sf_labels/sf_combined_904k.val.jsonl}
 SKIP_SF_GATE=${SKIP_SF_GATE:-0}
 SKIP_RESIDUAL_GATE=${SKIP_RESIDUAL_GATE:-0}
@@ -235,9 +232,6 @@ run_addons() {
     NNUE_EVENT=$event NNUE_PHASE=$phase NNUE_EVENT_JSON=$payload \
     NNUE_RUN=${run:-} NNUE_RUN_DIR=${run_dir:-} \
     NNUE_CANDIDATE_NET=${candidate_net:-} NNUE_REFERENCE_NET=${reference_net:-} \
-    NNUE_ENGINE_STATIC_JSONL=$ENGINE_STATIC_JSONL \
-    NNUE_STOCKFISH_NET_LEDGER=$STOCKFISH_NET_LEDGER \
-    NNUE_STOCKFISH_NET_LEDGER_EXTRA=$STOCKFISH_NET_LEDGER_EXTRA \
     NNUE_TMUX_PANE=${TMUX_PANE:-} \
       "$hook" "$event" "$phase" || rc=$?
     # An addon never stops the pipeline; its own gate fails later if it mattered.
@@ -1255,11 +1249,19 @@ promoted_net_name() {
 engine_id() { basename "$(readlink -f "$ENGINE")"; }
 
 latest_stockfish_result() {
-  local candidate=$1 ledgers=()
+  local candidate=$1 ledgers=() canonical result rc=0
   [[ -s "$STOCKFISH_NET_LEDGER" ]] && ledgers+=("$STOCKFISH_NET_LEDGER")
-  [[ -s "$STOCKFISH_NET_LEDGER_EXTRA" ]] && ledgers+=("$STOCKFISH_NET_LEDGER_EXTRA")
-  (( ${#ledgers[@]} )) || return 1
-  jq -sc \
+  # Results measured on other hosts reach this checkout only through git.
+  canonical=$(mktemp)
+  timeout 30 git fetch -q origin 2>/dev/null || true
+  if git show "origin/main:$STOCKFISH_NET_LEDGER" > "$canonical" 2>/dev/null && [[ -s "$canonical" ]]; then
+    ledgers+=("$canonical")
+  fi
+  if (( ${#ledgers[@]} == 0 )); then
+    rm -f "$canonical"
+    return 1
+  fi
+  result=$(jq -sc \
     --arg candidate "$candidate" \
     --arg reference "${STOCKFISH_NET##*/}" \
     --argjson games "$STOCKFISH_NET_GAMES" \
@@ -1273,7 +1275,10 @@ latest_stockfish_result() {
         and .engine == $engine
         and (.valid != false)
       )] | last // empty' \
-    "${ledgers[@]}"
+    "${ledgers[@]}") || rc=$?
+  rm -f "$canonical"
+  (( rc == 0 )) || return "$rc"
+  [[ -z "$result" ]] || printf '%s\n' "$result"
 }
 
 run_stockfish_benchmark() {
