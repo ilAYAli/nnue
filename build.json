@@ -1,12 +1,12 @@
 {
-  "run": "enyo-29.1.1",
-  "hypothesis": "Second stage on 29.0.1 with its own recipe (21 BT4 files, 280 x 100M, wdl 0): does the 1280 net keep gaining with more training where 1024 did not (28.2.1, 28.2.2)?",
+  "run": "enyo-28.2.4",
+  "hypothesis": "28.2.1 recipe with peak lr 4e-4 instead of 2e-4: is the main line held back by its learning rate?",
   "loader": "sfbinpack",
   "batch_size": 65536,
   "batches": 1526,
   "superbatches": 280,
   "save_rate": 20,
-  "lr": 0.0002,
+  "lr": 0.0004,
   "final_lr": 1.6E-8,
   "lr_schedule": "onecycle",
   "lr_warmup_pct": 0.05,
@@ -23,5 +23,5 @@
     "skip_predicate": "nnue-pytorch",
     "reader_threads": 8
   },
-  "continue_from": "enyo-29.0.1"
+  "continue_from": "enyo-28.1.3"
 }

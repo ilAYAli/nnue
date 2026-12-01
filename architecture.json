@@ -1,8 +1,8 @@
 {
-  "name": "layer-stacks-phase-full-threats-halfkav2hm-1280x2-32-32-1x8",
+  "name": "layer-stacks-phase-full-threats-halfkav2hm-1024x2-32-32-1x8",
   "lineage": "native",
   "mode": "layer-stacks",
-  "hidden": 1280,
+  "hidden": 1024,
   "l2_size": 32,
   "l3_size": 32,
   "fake_quantization": true,
