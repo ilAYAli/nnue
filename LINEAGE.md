@@ -34,15 +34,16 @@ speed in Enyo hides its strength).
 | **28.1.3** | **28.1** | **main line** | 28.0 + 28B (280 x 100M) on the Leela BT4 relabels of 8 of its 10 sources | +28.5 +-14.3 vs 28.0 (1498 games); -32.1 vs nn-1a298 |
 | 28.2.1 | - | candidate | 28.1 + 28B on 21 BT4 files (adds the 12 test80-2023 relabels) | inconclusive: +2.8 +-9.4 vs 28.1 (1500 games); not promoted |
 | 28.2.2 | - | candidate | as 28.2.1, 44B (440 x 100M) | inconclusive: +6.7 +-8.8 vs 28.1 (1500 games); -33.2 vs nn-1a298 (-1.1 +-8.9 vs 28.1); not promoted |
+| **29.0.1** | **29.0** | **main line** | architecture 29 = width 1280: 28.1.3 widened (evaluates identically) + 28B on the 21 BT4 files (28.2.1 recipe) | -9.5 +-9.0 vs 28.1 timed (1500 games); +13.9 +-9.1 vs 28.1 at 25k nodes; -20.4 vs nn-1a298 |
+| 31.0.1 | - | candidate | architecture 31 = 1280 and fc0 64: 28.1.3 widened in both + 28B (28.2.1 recipe) | -6.3 +-8.7 vs 28.1 timed (1500 games); +17.9 +-9.0 vs 28.1 at 25k nodes; -19.2 vs nn-1a298: equal to 29.0.1 per node and slower; not promoted |
 
 Notes:
 - `enyo-28.0.0` was named `enyo-28.0.0-rc1` until 2026-11-30 (file, header name, header architecture 26 -> 28 and sprt.db renamed; weights unchanged).
 - Leela BT4 labels gave 28.1 its gain. More data (28.2.1) and a longer stage (28.2.2) gave none.
-- Width 1280 and 1536 lost to 1024; the main line stays at 1024.
+- Width 1280 lost to 1024 on the old labels (27.0.0-rc1). With BT4 labels it gains per node (29.0.1) but costs 12-15% nodes/s; fc0 64 adds nothing on top (31.0.1).
 - Architectures 1-25 and the per-run log: `git show 4d9d993a:LINEAGE.md`.
 
 ## Reservations
 
-Reserved: `enyo-29.0.1` on pwa-hak (architecture 29 = width 1280: initialize_from 28.1.3 widened to 1280, which evaluates identically; the 28.2.1 recipe: 21 BT4 files, 280 x 100M, wdl 0; reference 28.1.3).
-Reserved: `enyo-31.0.1` on pwa-llm (architecture 31 = L1 1280 + fc0 64: initialize_from 28.1.3 widened in both, which evaluates identically; the 28.2.1 recipe; reference 28.1.3).
 Reserved: `enyo-28.2.4` on pwa-5090 (continue_from 28.1, the 28.2.1 recipe; one variable: peak lr 4e-4 instead of 2e-4).
+Reserved: `enyo-29.1.1` on pwa-llm (continue_from 29.0.1, its own recipe: 21 BT4 files, 280 x 100M, wdl 0; one variable: a second stage on the 1280 net).
