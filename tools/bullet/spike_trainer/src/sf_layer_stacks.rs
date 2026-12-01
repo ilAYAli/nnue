@@ -6,7 +6,7 @@
 //!   HalfKAv2_hm^ rows (12 piece planes while training, one shared 768-row
 //!   virtual factor; 11 planes with merged kings in the export), L1 outputs
 //!   plus 8 PSQT outputs per row. With input set Enyo HalfKA 32x12
-//!   (architecture 26 input_set 1, see `enyo_halfka_index`) the king rows are
+//!   (layout input_set 1, see `enyo_halfka_index`) the king rows are
 //!   Enyo's 32 buckets x 12 planes instead, trained and exported as they are,
 //!   with the same 768-row virtual factor;
 //! * per perspective clamp(acc, 0, 255/256), pairwise product of the two
@@ -16,13 +16,13 @@
 //!   bucket: fc0 L1 -> L2 (factorised across stacks), [sqr(fc0), fc0]
 //!   clipped to 127/128, fc1 2*L2 -> L3, [sqr(fc1), fc1] clipped, fc2 over
 //!   [fc0 branch, fc1 branch] -> 1, plus fc0[L2-2] - fc0[L2-1] passthrough,
-//!   plus (psqt_stm - psqt_nstm) / 2. L1 is the architecture-26 hidden (the
+//!   plus (psqt_stm - psqt_nstm) / 2. L1 is the layout's hidden (the
 //!   engine loads 1024 and 1280), L2 its fc0_out (32 and 64), L3 its fc1_out.
 //!
 //! Everything here is CPU-side and graph independent: input indexing, the
 //! nnue-pytorch initialisation, Stockfish .nnue export/import (nnue-pytorch
-//! serialize.py byte layout), Enyo format-1 architecture-26 export/import
-//! (tools/lib/enyo_net_v1.py layout), the nnue-pytorch data skip predicate
+//! serialize.py byte layout), Enyo net export/import (format 3,
+//! tools/lib/enyo_net_v1.py layout), the nnue-pytorch data skip predicate
 //! and the tablebase score remap. The Bullet graph lives in main.rs.
 
 use std::{
@@ -77,7 +77,7 @@ pub const DEFAULT_DESCRIPTION: &str = "Network trained with the Enyo Bullet laye
 const LEB128_MAGIC: &[u8] = b"COMPRESSED_LEB128";
 
 /// The king-relative piece-square inputs of the feature transformer (the
-/// architecture-26 layout field input_set).
+/// layout field input_set).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InputSet {
     /// Stockfish HalfKAv2_hm: 32 mirrored king buckets x 11 planes (kings
@@ -105,7 +105,7 @@ impl InputSet {
         }
     }
 
-    /// The architecture-26 layout value.
+    /// The layout block value.
     pub fn layout_id(self) -> u32 {
         match self {
             InputSet::HalfKav2Hm => 0,
@@ -148,8 +148,8 @@ impl InputSet {
 }
 
 /// What picks the layer stack and the PSQT bucket of a position (the
-/// architecture-26 layout field bucket_scheme; the engine's
-/// NNUE::Stockfish::LayerStackBucket).
+/// layout field bucket_scheme; the engine's
+/// nnue::BucketScheme).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BucketScheme {
     /// Stockfish: (pieces - 1) / 4, kings and pawns counted. bucket_scheme 0;
@@ -179,7 +179,7 @@ impl BucketScheme {
         }
     }
 
-    /// The architecture-26 layout value.
+    /// The layout block value.
     pub fn layout_id(self) -> u32 {
         match self {
             BucketScheme::PieceCount => 0,
@@ -223,7 +223,7 @@ impl Spec {
 
     /// Whether a run publishes the net as a Stockfish .nnue: HalfKAv2_hm with
     /// piece-count buckets, except the engine-loadable variants other than
-    /// 1024/32/32, which the engine loads only as architecture 26.
+    /// 1024/32/32, which the engine loads only as Enyo nets.
     pub fn nnue_form(self) -> bool {
         self.input_set == InputSet::HalfKav2Hm
             && self.bucket_scheme == BucketScheme::PieceCount
@@ -327,7 +327,7 @@ const ENYO_KING_BUCKETS: [usize; 64] = [
      3,  2,  1,  0,  0,  1,  2,  3,
 ];
 
-/// Enyo HalfKA 32x12 index (architecture-26 input_set 1, identical to the
+/// Enyo HalfKA 32x12 index (layout input_set 1, identical to the
 /// architecture-24/25 FeatureIdx) for one perspective, with `square` and
 /// `king` as for `halfka_index`. The board is seen from the perspective with
 /// a8 = 0 (square ^ 56) and mirrored so the king stands on files e-h:
@@ -588,7 +588,7 @@ pub fn encode_leb128(values: impl IntoIterator<Item = i64>, out: &mut Vec<u8>) {
     out.extend_from_slice(&encoded);
 }
 
-/// The format-1 LEB128 block: u32 byte count, varints.
+/// The Enyo net LEB128 block: u32 byte count, varints.
 fn encode_leb128_sized(values: impl IntoIterator<Item = i64>, out: &mut Vec<u8>) {
     let encoded = leb128_varints(values);
     out.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
@@ -990,16 +990,14 @@ pub fn import_nnue(spec: Spec, bytes: &[u8]) -> Result<(Weights, String), String
 }
 
 // ---------------------------------------------------------------------------
-// Enyo format-1 container, architecture 26 (tools/lib/enyo_net_v1.py and the
-// engine's src/nnue/enyo/enyo_nn_loader.cpp)
+// Enyo net container, format 3 (tools/lib/enyo_net_v1.py and the engine's
+// src/nnue/enyo/enyo_nn_loader.cpp)
 
 pub const ENYO_MAGIC: &[u8; 8] = b"ENYONNUE";
-const ENYO_FORMAT_VERSION: u32 = 1;
-// The header carries the lineage's architecture number, the A of the run name
-// enyo-A.P.I, so lineages trained side by side stay apart. 26 to 31 share this
-// container; nets exported before the header carried the number say 26.
-pub const ENYO_NEWEST_ARCHITECTURE: u32 = 31;
-pub const ENYO_OLDEST_ARCHITECTURE: u32 = 26;
+// architecture.json defines the network once: its "architecture" number goes
+// into the header as a label, its layout into the block that starts the
+// payload, which is what the engine and this reader go by.
+const ENYO_FORMAT_VERSION: u32 = 3;
 const ENYO_HEADER_SIZE: usize = 40;
 
 fn fnv1a64(data: &[u8]) -> u64 {
@@ -1020,7 +1018,7 @@ pub fn is_enyo_net(bytes: &[u8]) -> bool {
     bytes.starts_with(ENYO_MAGIC)
 }
 
-/// The architecture-26 layout block of `spec`.
+/// The layout block of `spec`.
 fn enyo_layout(spec: Spec) -> [u32; 8] {
     [
         spec.input_set.layout_id(),
@@ -1034,20 +1032,15 @@ fn enyo_layout(spec: Spec) -> [u32; 8] {
     ]
 }
 
-/// Builds an architecture-26 net (any input set and bucket scheme) from
-/// Bullet weights. `metadata` is written as "key=value" lines in order (name,
-/// trained). The engine loads only `Spec::engine_widths`.
+/// Builds an Enyo net (any input set and bucket scheme) labelled
+/// `architecture` from Bullet weights. `metadata` is written as "key=value"
+/// lines in order (name, trained). The engine loads only `Spec::engine_widths`.
 pub fn export_enyo_v1(
     spec: Spec,
     weights: &Weights,
     metadata: &[(String, String)],
     architecture: u32,
 ) -> Result<Vec<u8>, String> {
-    if !(ENYO_OLDEST_ARCHITECTURE..=ENYO_NEWEST_ARCHITECTURE).contains(&architecture) {
-        return Err(format!(
-            "architecture {architecture} is not {ENYO_OLDEST_ARCHITECTURE}-{ENYO_NEWEST_ARCHITECTURE}"
-        ));
-    }
     let q = quantise_net(spec, weights)?;
     let mut payload = Vec::new();
     for field in enyo_layout(spec) {
@@ -1081,27 +1074,28 @@ pub fn export_enyo_v1(
     Ok(out)
 }
 
-/// The architecture number in a format-1 header, if `bytes` is an Enyo net.
+/// The architecture number in the header, if `bytes` is an Enyo net.
 pub fn enyo_net_architecture(bytes: &[u8]) -> Option<u32> {
     (is_enyo_net(bytes) && bytes.len() >= 16).then(|| u32::from_le_bytes(bytes[12..16].try_into().unwrap()))
 }
 
-/// Reads an architecture-26 net into Bullet weights (factorisers zero).
-/// Its input_set must be the one `spec` selects. Returns the weights and the
-/// metadata lines.
+/// Reads an Enyo net into Bullet weights (factorisers zero). Its layout block
+/// must be `spec`'s; the architecture number is not checked. Returns the
+/// weights and the metadata lines.
 pub fn import_enyo_v1(spec: Spec, bytes: &[u8]) -> Result<(Weights, Vec<(String, String)>), String> {
     spec.validate()?;
     let mut r = Reader { bytes, offset: 0 };
     if r.take(8, "magic")? != ENYO_MAGIC {
-        return Err("not an Enyo format-1 net".to_string());
+        return Err("not an Enyo net".to_string());
     }
-    r.expect_u32(ENYO_FORMAT_VERSION, "format version")?;
-    let architecture = r.u32("architecture")?;
-    if !(ENYO_OLDEST_ARCHITECTURE..=ENYO_NEWEST_ARCHITECTURE).contains(&architecture) {
-        return Err(format!(
-            "net architecture {architecture} is not {ENYO_OLDEST_ARCHITECTURE}-{ENYO_NEWEST_ARCHITECTURE}"
-        ));
+    match r.u32("format version")? {
+        ENYO_FORMAT_VERSION => {}
+        version @ (1 | 2) => {
+            return Err(format!("old Enyo net container (format {version}); convert it to format 3 with tools/lib/enyo_net_v1.py"))
+        }
+        version => return Err(format!("unsupported net format version {version} (this trainer reads {ENYO_FORMAT_VERSION})")),
     }
+    r.u32("architecture")?;
     let meta_size = r.u32("metadata size")? as usize;
     let payload_size = r.u32("payload size")? as usize;
     let checksum = u64::from_le_bytes(r.take(8, "checksum")?.try_into().unwrap());
@@ -1548,17 +1542,22 @@ mod tests {
     }
 
     #[test]
-    fn enyo_v1_header_carries_the_given_architecture() {
+    fn enyo_header_carries_format_3_and_the_given_architecture() {
         let spec = Spec { l1: 64, l2: 4, l3: 4, input_set: InputSet::HalfKav2Hm, bucket_scheme: BucketScheme::PieceCount };
         let weights = noisy_weights(spec);
-        for architecture in [26, 28, 29, 30, 31] {
+        for architecture in [1, 29, 1234] {
             let net = export_enyo_v1(spec, &weights, &test_metadata(), architecture).unwrap();
+            assert_eq!(u32::from_le_bytes(net[8..12].try_into().unwrap()), 3);
             assert_eq!(enyo_net_architecture(&net), Some(architecture));
             assert!(import_enyo_v1(spec, &net).is_ok());
         }
-        for architecture in [25, 32] {
-            assert!(export_enyo_v1(spec, &weights, &test_metadata(), architecture).unwrap_err().contains("26-31"));
+        let mut old = export_enyo_v1(spec, &weights, &test_metadata(), 29).unwrap();
+        for version in [1, 2] {
+            old[8] = version;
+            assert!(import_enyo_v1(spec, &old).unwrap_err().contains(&format!("(format {version}); convert it to format 3")));
         }
+        old[8] = 4;
+        assert!(import_enyo_v1(spec, &old).unwrap_err().contains("unsupported net format version 4"));
     }
 
     #[test]

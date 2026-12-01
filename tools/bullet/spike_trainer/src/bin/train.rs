@@ -713,20 +713,17 @@ fn run_name(config: &Config) -> String {
     required_string(&config.build, "run")
 }
 
-/// The A of the run name enyo-A.P.I: the architecture number its net header carries.
-fn run_architecture(config: &Config) -> u32 {
-    let run = run_name(config);
-    run_name_architecture(&run).unwrap_or_else(|| {
-        eprintln!("error: run {run} is not named enyo-A.P.I, so its net has no architecture number");
-        process::exit(2);
-    })
-}
-
-fn run_name_architecture(run: &str) -> Option<u32> {
-    let mut parts = run.strip_prefix("enyo-")?.split('.');
-    let architecture = parts.next()?.parse().ok()?;
-    let rest: Vec<&str> = parts.collect();
-    (rest.len() == 2 && rest.iter().all(|p| p.parse::<u32>().is_ok())).then_some(architecture)
+/// architecture.json's "architecture": the number an Enyo net header carries
+/// as the label of this layout.
+fn architecture_number(arch: &Value) -> u32 {
+    arch.get("architecture")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| {
+            eprintln!("error: architecture.json has no \"architecture\" number; net_format enyo-v1 needs one");
+            process::exit(2);
+        })
 }
 
 fn out_dir(config: &Config) -> String {
@@ -1093,12 +1090,13 @@ fn is_layer_stacks(arch: &Value) -> bool {
     string_at(arch, "mode") == Some("layer-stacks")
 }
 
-/// architecture.json of mode "layer-stacks": hidden (L1, the architecture-26
+/// architecture.json of mode "layer-stacks": hidden (L1, the engine layout's
 /// hidden: 1024 or 1280 for the engine), l2_size (fc0 outputs including the
-/// passthrough pair, the architecture-26 fc0_out: 32 or 64), l3_size, input_set ("halfkav2_hm", the default, or
+/// passthrough pair, the engine layout's fc0_out: 32 or 64), l3_size, input_set ("halfkav2_hm", the default, or
 /// "enyo_halfka_32x12"), bucket_scheme ("piece_count", the default, or
-/// "phase"), fake_quantization, description, and the nnue-pytorch loss under
-/// "loss".
+/// "phase"), fake_quantization, description, the nnue-pytorch loss under
+/// "loss", and with net_format enyo-v1 the "architecture" number its nets
+/// carry.
 fn layer_stack_spec(arch: &Value) -> sfls::Spec {
     let fail = |err: String| -> ! {
         eprintln!("error: layer-stacks: {err}");
@@ -1146,10 +1144,10 @@ fn validate_layer_stacks(config: &Config) {
     if !uses_sfbinpack_loader(config) {
         fail("requires loader=sfbinpack".to_string());
     }
-    // net_format enyo-v1 publishes the export as an architecture-26 net,
-    // which holds only the widths the engine loads. A net without a .nnue
-    // form (input set Enyo HalfKA, phase buckets, hidden 1280, fc0 64) needs
-    // it.
+    // net_format enyo-v1 publishes the export as an Enyo net labelled with
+    // architecture.json's architecture number, which holds only the widths
+    // the engine loads. A net without a .nnue form (input set Enyo HalfKA,
+    // phase buckets, hidden 1280, fc0 64) needs it.
     match string_at(&config.arch, "net_format") {
         None if !spec.nnue_form() => fail(format!(
             "input_set {} / bucket_scheme {} / hidden {} / l2_size {} has no Stockfish .nnue form; set net_format enyo-v1",
@@ -1159,8 +1157,10 @@ fn validate_layer_stacks(config: &Config) {
             spec.l2
         )),
         None => {}
-        Some("enyo-v1") if spec.engine_widths() => {}
-        Some("enyo-v1") => fail("net_format enyo-v1 (architecture 26) needs widths 1024|1280/32|64/32".to_string()),
+        Some("enyo-v1") if spec.engine_widths() => {
+            architecture_number(&config.arch);
+        }
+        Some("enyo-v1") => fail("net_format enyo-v1 needs widths 1024|1280/32|64/32".to_string()),
         Some(other) => fail(format!("unknown net_format {other}")),
     }
     let loss = object_at(&config.arch, "loss");
@@ -1231,7 +1231,7 @@ fn training_skip_predicate(config: &Config) -> String {
 }
 
 /// A layer-stacks net as Bullet weights plus how to write it back: the .nnue
-/// description, or the architecture-26 metadata.
+/// description, or the Enyo net metadata.
 enum ImportedLabel {
     Nnue(String),
     EnyoV1(Vec<(String, String)>),
@@ -1254,8 +1254,8 @@ fn read_layer_stacks(arch: &Value, input: &Path) -> (sfls::Weights, ImportedLabe
     })
 }
 
-/// Converts a Full_Threats+HalfKAv2_hm^ .nnue, or an architecture-26 net of
-/// the configured input set, into Bullet initial weights.
+/// Converts a Full_Threats+HalfKAv2_hm^ .nnue, or an Enyo net of
+/// architecture.json's layout, into Bullet initial weights.
 fn import_layer_stacks(arch: &Value, input: &Path, output: &Path) {
     let (weights, label) = read_layer_stacks(arch, input);
     let description = match &label {
@@ -1279,7 +1279,7 @@ fn import_layer_stacks(arch: &Value, input: &Path, output: &Path) {
 
 /// The run's model.nn: a Stockfish .nnue when the net has that form
 /// (`Spec::nnue_form`; net_format enyo-v1 converts it on export),
-/// architecture 26 itself otherwise.
+/// an Enyo net otherwise.
 fn export_layer_stacks(config: &Config, weights: &Path) -> Vec<u8> {
     let weights = sfls::read_weights(weights).unwrap_or_else(|err| {
         eprintln!("error: {err}");
@@ -1290,7 +1290,7 @@ fn export_layer_stacks(config: &Config, weights: &Path) -> Vec<u8> {
         sfls::export_nnue(spec, &weights, &layer_stack_description(config))
     } else {
         let metadata = vec![("name".to_string(), run_name(config)), ("trained".to_string(), utc_minute_now())];
-        sfls::export_enyo_v1(spec, &weights, &metadata, run_architecture(config))
+        sfls::export_enyo_v1(spec, &weights, &metadata, architecture_number(&config.arch))
     };
     exported.unwrap_or_else(|err| {
         eprintln!("error: layer-stacks export: {err}");
@@ -1298,7 +1298,7 @@ fn export_layer_stacks(config: &Config, weights: &Path) -> Vec<u8> {
     })
 }
 
-/// The current UTC time as "YYYY-MM-DDTHH:MMZ" (the format-1 trained key).
+/// The current UTC time as "YYYY-MM-DDTHH:MMZ" (the Enyo net trained key).
 fn utc_minute_now() -> String {
     utc_minute(
         std::time::SystemTime::now()
@@ -1378,8 +1378,7 @@ fn cmd_eval(args: &[String]) {
     let (exported, roundtrip) = match read_layer_stacks(&arch, &net).1 {
         ImportedLabel::Nnue(description) => (sfls::export_nnue(spec, &weights, &description), out.join("roundtrip.nnue")),
         ImportedLabel::EnyoV1(metadata) => {
-            let source = fs::read(&net).unwrap_or_default();
-            let architecture = sfls::enyo_net_architecture(&source).unwrap_or(sfls::ENYO_OLDEST_ARCHITECTURE);
+            let architecture = sfls::enyo_net_architecture(&fs::read(&net).unwrap_or_default()).unwrap_or_default();
             (sfls::export_enyo_v1(spec, &weights, &metadata, architecture), out.join("roundtrip.nn"))
         }
     };
@@ -3216,7 +3215,7 @@ fn cmd_all(config: &Config, force: bool) {
 fn write_model(config: &Config) {
     let checkpoint = latest_checkpoint(config);
     if is_layer_stacks(&config.arch) {
-        // A Stockfish-format .nnue or an architecture-26 net (the engine
+        // A Stockfish-format .nnue or an Enyo net (the engine
         // detects the format by content).
         let weights = checkpoint.with_file_name("optimiser_state").join("weights.bin");
         let model = export_layer_stacks(config, &weights);
@@ -3507,29 +3506,29 @@ fn cmd_export(config: &Config, force: bool) {
         );
         process::exit(1);
     });
-    // net_format enyo-v1 publishes the format-1 container the engine loads:
-    // architecture 26 from a layer-stacks model.nn (a Stockfish .nnue), 24/25
-    // from the internal v8/v12 layout. runs/<run>/model.nn is left as it is.
-    // A layer-stacks model.nn that is already architecture 26 (an input set
-    // with no .nnue form) is published as it is.
+    // net_format enyo-v1 publishes the format-3 container the engine loads:
+    // architecture.json's architecture from a layer-stacks model.nn (a
+    // Stockfish .nnue), 24/25 from the internal v8/v12 layout.
+    // runs/<run>/model.nn is left as it is. A layer-stacks model.nn that is
+    // already an Enyo net (no .nnue form) is published as it is.
     let mut magic = [0_u8; 8];
     let model_is_enyo_v1 =
         File::open(&model_path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && sfls::is_enyo_net(&magic);
     if string_at(&config.arch, "net_format") == Some("enyo-v1") && !(is_layer_stacks(&config.arch) && model_is_enyo_v1) {
-        let status = process::Command::new(".venv/bin/python")
-            .arg("tools/lib/enyo_net_v1.py")
-            .arg(&model_path)
-            .arg(&net)
-            .arg("--name")
-            .arg(run_name(config))
+        let mut command = process::Command::new(".venv/bin/python");
+        command.arg("tools/lib/enyo_net_v1.py").arg(&model_path).arg(&net).arg("--name").arg(run_name(config));
+        if is_layer_stacks(&config.arch) {
+            command.arg("--architecture").arg(architecture_number(&config.arch).to_string());
+        }
+        let status = command
             .status()
             .unwrap_or_else(|err| {
-                eprintln!("error: cannot run the format-1 converter: {err}");
+                eprintln!("error: cannot run the net converter: {err}");
                 process::exit(1);
             });
         if !status.success() {
             let _ = fs::remove_file(&net);
-            eprintln!("error: format-1 conversion failed for {}", net.display());
+            eprintln!("error: net conversion failed for {}", net.display());
             process::exit(1);
         }
     }
@@ -4138,12 +4137,8 @@ mod tests {
     }
 
     #[test]
-    fn run_name_architecture_is_the_a_of_enyo_a_p_i() {
-        assert_eq!(run_name_architecture("enyo-28.2.3"), Some(28));
-        assert_eq!(run_name_architecture("enyo-29.0.1"), Some(29));
-        for bad in ["enyo-28.2", "enyo-28.2.3-rc1", "enyo-26.0.0-rc15", "28.2.3", "enyo-x.0.1"] {
-            assert_eq!(run_name_architecture(bad), None, "{bad}");
-        }
+    fn architecture_number_is_architecture_json_s() {
+        assert_eq!(architecture_number(&json!({"mode": "layer-stacks", "architecture": 29})), 29);
     }
 
     #[test]

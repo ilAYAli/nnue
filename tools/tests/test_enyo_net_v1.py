@@ -1,4 +1,5 @@
 import os
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -94,14 +95,27 @@ def test_nnue_converts_losslessly_both_ways():
     assert v1.to_nnue(back, description) == data
 
 
-def test_layer_stacks_covers_every_architecture_from_26():
-    assert [a for a in v1.ARCHITECTURES if v1.is_layer_stacks(a)] == [26, 27, 28, 29, 30, 31]
+def test_layer_stacks_are_architectures_from_26():
+    assert not v1.is_layer_stacks(25)
+    assert all(v1.is_layer_stacks(a) for a in (26, 29, 1234))
+
+
+def test_format_2_and_unknown_versions_are_refused():
+    for version, message in ((2, "format 2 carries no layout"), (4, "unsupported net format version 4")):
+        header = v1.HEADER.pack(v1.MAGIC, version, 29, 0, 0, v1.fnv1a64(b""), 0, 0, bytes(6))
+        with pytest.raises(ValueError, match=message):
+            v1.parse(header)
 
 
 @pytest.mark.skipif(not os.environ.get("ENYO_NN_TEST_NET"),
-                    reason="ENYO_NN_TEST_NET (a layer-stacks .nn of architecture 27 or later) is not set")
-def test_later_layer_stacks_architecture_reads_and_writes_back_unchanged():
+                    reason="ENYO_NN_TEST_NET (a layer-stacks .nn, format 1 or 3) is not set")
+def test_layer_stacks_net_writes_back_as_format_3():
     data = Path(os.environ["ENYO_NN_TEST_NET"]).read_bytes()
     net = v1.parse(data)
-    assert net.architecture > v1.LAYER_STACKS
-    assert v1.container_bytes(net) == data
+    out = v1.container_bytes(net)
+    assert struct.unpack_from("<II", out, 8) == (3, net.architecture)
+    back = v1.parse(out)
+    assert back.layout == net.layout and back.metadata == net.metadata
+    assert all(np.array_equal(back.arrays[k], net.arrays[k]) for k in net.arrays)
+    if struct.unpack_from("<I", data, 8)[0] == 3:
+        assert out == data

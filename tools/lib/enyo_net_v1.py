@@ -1,14 +1,15 @@
-"""Enyo net container, format version 1 (architectures 24, 25 and 26-31).
+"""Enyo net container, format version 3 (architectures 24, 25 and 26 on).
 
 Header (little-endian):
   0   char[8] magic "ENYONNUE"
-  8   u32 format_version (1)
-  12  u32 architecture (24, 25 or 26-31)
+  8   u32 format_version (3; 1 is read too, to convert old nets)
+  12  u32 architecture (24, 25, or from 26 on architecture.json's "architecture",
+      a label: the layout block says what the network is)
   16  u32 metadata_size
   20  u32 payload_size
   24  u64 FNV-1a 64 of the payload bytes as stored (8-byte LE words, then tail bytes)
   32  architectures 24/25: u8 int_l1_shift, u8 int_l2_shift, u8[6] zero
-      architectures 26-31: u8[8] zero (reserved)
+      layer stacks (26 on): u8[8] zero (reserved)
   40  metadata: UTF-8 "key=value" lines (name, trained)
 
 Payload, architecture 24:
@@ -20,9 +21,9 @@ Payload, architecture 25 (= 24 + Stockfish-exact FullThreats inputs):
   u32 leb_size + input weights i16[24576][1024] as signed LEB128,
   threat weights i8[59808][1024],
   then input biases .. skip weights exactly as architecture 24.
-Payload, architecture 26 (layer stacks; the engine's native architecture):
-  layout block, u32 each: input_set, threats, hidden (H), psqt_buckets (P), stacks,
-    fc0_out, fc1_out, bucket_scheme. The engine loads only
+Payload, layer stacks (26 on; the engine's native architecture):
+  layout block (architecture.json's), u32 each: input_set, threats, hidden (H),
+    psqt_buckets (P), stacks, fc0_out, fc1_out, bucket_scheme. The engine loads only
     input_set=0 (HalfKAv2_hm as Stockfish, F = 22528 rows) or 1 (Enyo HalfKA 32 king
     buckets x 12 planes, the architecture-24/25 layout, F = 24576 rows; engine
     src/nnue/enyo/enyo_halfka.hpp), threats=1 (Stockfish FullThreats), H=1024 or
@@ -46,9 +47,11 @@ Payload, architecture 26 (layer stacks; the engine's native architecture):
   losslessly both ways; input_set 1 has no .nnue form (the trainer writes it).
 
 Command line:
-  enyo_net_v1.py SOURCE TARGET [--name N] [--trained T] [--description D]
-    SOURCE Stockfish layer-stacks .nnue (current variant) -> TARGET architecture 26
-    SOURCE architecture-26 net                            -> TARGET Stockfish .nnue
+  enyo_net_v1.py SOURCE TARGET [--architecture A] [--name N] [--trained T] [--description D]
+    SOURCE Stockfish layer-stacks .nnue (current variant) -> TARGET Enyo net labelled A
+    SOURCE layer-stacks Enyo net (format 1 or 3)          -> TARGET.nnue: Stockfish .nnue;
+                                                             other TARGET: format 3, labelled A
+                                                             (default: the source's number)
     SOURCE integer-dense Enyo v8/v12 net                  -> TARGET architecture 24/25
 """
 from __future__ import annotations
@@ -60,15 +63,15 @@ from pathlib import Path
 import numpy as np
 
 MAGIC = b"ENYONNUE"
-FORMAT_VERSION = 1
-ARCHITECTURES = (24, 25, 26, 27, 28, 29, 30, 31)
+FORMAT_VERSION = 3
+OLD_FORMAT_VERSION = 1
 LAYER_STACKS = 26
 HEADER = struct.Struct("<8sIIIIQBB6s")
 
 
 def is_layer_stacks(architecture: int) -> bool:
     """Architectures from 26 on share the layer-stacks payload; the number only
-    names the lineage (enyo-A.P.I), and the widths are in the payload."""
+    labels architecture.json's layout, which the payload's layout block holds."""
     return architecture >= LAYER_STACKS
 N_FEATURES = 32 * 12 * 64
 N_THREAT_FEATURES = 59_808
@@ -437,9 +440,11 @@ def parse(data: bytes, path="net") -> NetV1:
     magic, version, arch, meta_size, payload_size, checksum, l1s, l2s, reserved = HEADER.unpack_from(data)
     if magic != MAGIC:
         raise ValueError(f"{path}: not an Enyo net")
-    if version != FORMAT_VERSION:
+    if version == 2:
+        raise ValueError(f"{path}: format 2 carries no layout; convert it to format 3 with its layout")
+    if version not in (FORMAT_VERSION, OLD_FORMAT_VERSION):
         raise ValueError(f"{path}: unsupported net format version {version}")
-    if arch not in ARCHITECTURES:
+    if arch not in (24, 25) and not is_layer_stacks(arch):
         raise ValueError(f"{path}: unsupported architecture {arch}")
     start = HEADER.size + meta_size
     payload = data[start:]
@@ -517,10 +522,12 @@ def _main() -> None:
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     ap = argparse.ArgumentParser(
-        description="convert between Enyo format-1 nets and their sources: Stockfish layer-stacks "
-                    ".nnue <-> architecture 26, integer-dense Enyo v8/v12 -> architecture 24/25")
+        description="convert between Enyo nets (format 3; format 1 read) and their sources: Stockfish "
+                    "layer-stacks .nnue <-> layer stacks, integer-dense Enyo v8/v12 -> architecture 24/25")
     ap.add_argument("source")
     ap.add_argument("target")
+    ap.add_argument("--architecture", type=int,
+                    help="architecture number (architecture.json's) of a layer-stacks Enyo net written")
     ap.add_argument("--name", help="metadata name (default: target file stem)")
     ap.add_argument("--trained", help="metadata trained time (default: source mtime, UTC)")
     ap.add_argument("--description", help=".nnue description when writing a .nnue "
@@ -535,6 +542,16 @@ def _main() -> None:
         net = parse(data, source)
         if not is_layer_stacks(net.architecture):
             raise SystemExit(f"{source}: architecture {net.architecture} converts only from its v8/v12 source")
+        if not a.target.endswith(".nnue"):
+            net.architecture = a.architecture or net.architecture
+            if a.name:
+                net.metadata["name"] = a.name
+            out = container_bytes(net)
+            back = parse(out, a.target)
+            assert all(np.array_equal(back.arrays[k], net.arrays[k]) for k in net.arrays)
+            Path(a.target).write_bytes(out)
+            print(f"wrote {a.target}: format {FORMAT_VERSION}, architecture {net.architecture}, {len(out)} bytes, {back.metadata}")
+            return
         name = net.metadata.get("name", "unnamed")
         description = a.description or f"Enyo net {name}, trained {net.metadata.get('trained', 'unknown')}."
         out = to_nnue(net, description)
@@ -545,7 +562,10 @@ def _main() -> None:
         return
 
     if is_nnue(data):
+        if not a.architecture:
+            raise SystemExit(f"{source}: give --architecture (architecture.json's) for the Enyo net")
         net, description = from_nnue(data, metadata)
+        net.architecture = a.architecture
         if to_nnue(net, description) != data:
             raise SystemExit(f"{source}: does not re-export byte-identically (non-minimal LEB128?)")
         del data
@@ -557,7 +577,7 @@ def _main() -> None:
     back = parse(out, a.target)
     assert all(np.array_equal(back.arrays[k], net.arrays[k]) for k in net.arrays)
     Path(a.target).write_bytes(out)
-    print(f"wrote {a.target}: architecture {net.architecture}, {len(out)} bytes, {back.metadata}")
+    print(f"wrote {a.target}: format {FORMAT_VERSION}, architecture {net.architecture}, {len(out)} bytes, {back.metadata}")
 
 
 if __name__ == "__main__":

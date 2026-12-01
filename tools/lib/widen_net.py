@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Widen an architecture-26 net's accumulator (e.g. 1024 -> 1280) and/or its
+"""Widen a layer-stacks net's accumulator (e.g. 1024 -> 1280) and/or its
 fc0 (32 -> 64) as an initialisation for training.
 
 Each perspective's accumulator is two halves whose lanes are multiplied
@@ -9,7 +9,10 @@ lanes plus +-1 noise, so they carry realistic activations. Their fc0 columns
 are zero, so the widened net evaluates exactly as its source until training
 moves those columns.
 
-usage: widen_net.py SOURCE TARGET [--hidden 1280] [--fc0-out 64] [--name NAME] [--seed 1]
+The target is a format-3 net labelled with the new architecture.json's
+--architecture number.
+
+usage: widen_net.py SOURCE TARGET --architecture A [--hidden 1280] [--fc0-out 64] [--name NAME] [--seed 1]
 """
 
 import argparse
@@ -124,6 +127,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("source")
     ap.add_argument("target")
+    ap.add_argument("--architecture", type=int, required=True, help="the widened net's architecture number")
     ap.add_argument("--hidden", type=int)
     ap.add_argument("--fc0-out", type=int)
     ap.add_argument("--name")
@@ -139,6 +143,7 @@ def main() -> None:
     if args.fc0_out is not None:
         wide = widen_fc0(wide, args.fc0_out, args.seed)
     wide.metadata["name"] = args.name or Path(args.target).stem
+    wide.architecture = args.architecture
     v1.write(args.target, wide)
     print(f"wrote {args.target}: hidden {net.layout['hidden']} -> {wide.layout['hidden']}, "
           f"fc0_out {net.layout['fc0_out']} -> {wide.layout['fc0_out']}, {wide.metadata}")
