@@ -36,6 +36,8 @@ speed in Enyo hides its strength).
 | 28.2.2 | - | candidate | as 28.2.1, 44B (440 x 100M) | inconclusive: +6.7 +-8.8 vs 28.1 (1500 games); -33.2 vs nn-1a298 (-1.1 +-8.9 vs 28.1); not promoted |
 | **29.0.1** | **29.0** | **main line** | architecture 29 = width 1280: 28.1.3 widened (evaluates identically) + 28B on the 21 BT4 files (28.2.1 recipe) | -9.5 +-9.0 vs 28.1 timed (1500 games); +13.9 +-9.1 vs 28.1 at 25k nodes; -20.4 vs nn-1a298 |
 | 31.0.1 | - | candidate | architecture 31 = 1280 and fc0 64: 28.1.3 widened in both + 28B (28.2.1 recipe) | -6.3 +-8.7 vs 28.1 timed (1500 games); +17.9 +-9.0 vs 28.1 at 25k nodes; -19.2 vs nn-1a298: equal to 29.0.1 per node and slower; not promoted |
+| 28.2.4 | - | candidate | 28.1 + 28B, the 28.2.1 recipe with peak lr 4e-4 instead of 2e-4 | -3.2 +-8.3 vs 28.1 timed (1500 games); +3.5 +-9.0 vs 28.1 at 25k nodes; not promoted |
+| 29.1.1 | - | candidate | 29.0.1 + 28B with its own recipe (second stage on the same 21 BT4 files) | +4.6 +-8.9 vs 29.0 timed (1500 games); +3.8 +-8.8 vs 29.0 at 25k nodes (29.0.1 -27.2, 29.1.1 -23.4 vs nn-1a298, enyo_b8ec454); not promoted |
 
 Notes:
 - `enyo-28.0.0` was named `enyo-28.0.0-rc1` until 2026-11-30 (file, header name, header architecture 26 -> 28 and sprt.db renamed; weights unchanged).
@@ -45,5 +47,3 @@ Notes:
 
 ## Reservations
 
-Reserved: `enyo-28.2.4` on pwa-5090 (continue_from 28.1, the 28.2.1 recipe; one variable: peak lr 4e-4 instead of 2e-4).
-Reserved: `enyo-29.1.1` on pwa-llm (continue_from 29.0.1, its own recipe: 21 BT4 files, 280 x 100M, wdl 0; one variable: a second stage on the 1280 net).
