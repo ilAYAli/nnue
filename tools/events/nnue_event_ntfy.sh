@@ -5,12 +5,9 @@ set -euo pipefail
 #
 # Routing:
 #   fail            → ping
-#   selected done/fail events → llmsh (ai-in)
+#   selected done/fail events (HOOK_EVENTS) → addons/event_hooks
 
-LLM_URL=${NNUE_AI_STDIN_URL:-https://ntfy.wahlman.no/llmsh}
 PING_URL=${NNUE_PING_URL:-https://ntfy.wahlman.no/ping}
-HOOK_EVENTS=${NNUE_HOOK_EVENTS:-}
-LLM_WAKE_ENABLE=${NNUE_AI_STDIN_ENABLE:-1}
 DRY_RUN=${NNUE_NTFY_DRY_RUN:-0}
 LOG=${NNUE_NTFY_LOG:-$HOME/tmp/nnue_event_ntfy.log}
 
@@ -237,6 +234,12 @@ print("\n".join(lines))
 PY_RENDER
 )
 
+# The event_hooks addon delivers HOOK_EVENTS itself and only needs the text.
+if [ "${NNUE_NTFY_RENDER_ONLY:-0}" = 1 ]; then
+    printf "%s\n" "$rendered"
+    exit 0
+fi
+
 publish() {
     local url="$1"
     local data="$2"
@@ -262,40 +265,8 @@ publish() {
     fi
 }
 
-event_selected() {
-    local event="$1"
-    local list
-    list=$(printf '%s' "${2:-}" | tr -d '[:space:]')
-    [ -n "$list" ] || return 1
-
-    case ",$list," in
-        *,"$event",*) return 0 ;;
-    esac
-    if [ "$event" = "iteration_done" ]; then
-        case ",$list," in
-            *,done,*) return 0 ;;
-        esac
-    fi
-    if [ "$event" = "training_done" ]; then
-        case ",$list," in
-            *,done,*) return 0 ;;
-        esac
-    fi
-    return 1
-}
-
 if [ "$event_name" = "fail" ]; then
     publish "$PING_URL" "$rendered" "Enyo NNUE fail" "5"
     printf '%s event=fail → ping\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" >>"$LOG"
 fi
 
-if [ "$LLM_WAKE_ENABLE" = "1" ] && event_selected "$event_name" "$HOOK_EVENTS"; then
-    priority=4
-    [ "$event_name" = "fail" ] && priority=5
-    if publish "$LLM_URL" "$rendered"$'\n' "Enyo NNUE $event_name" "$priority" "ai-in"; then
-        printf '%s event=%s → llmsh ai-in\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$event_name" >>"$LOG"
-    else
-        rc=$?
-        printf '%s event=%s llmsh ai-in failed rc=%s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$event_name" "$rc" >>"$LOG"
-    fi
-fi

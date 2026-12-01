@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# HOOK_EVENTS wake the agent that runs this training. NNUE_AGENT_PANE
+# ([host:]session:window.pane) names that agent's tmux pane; without it the
+# event goes to the llmsh ntfy topic, which NotifAI pastes into llmsh:1.1 on
+# pwa-llm. Never point it at the training's own shell: pasted text runs there.
+set -uo pipefail
+event=$1
+[ "${NNUE_AI_STDIN_ENABLE:-1}" = 1 ] || exit 0
+
+selected() {
+    local list
+    list=$(printf '%s' "$2" | tr -d '[:space:]')
+    [ -n "$list" ] || return 1
+    case ",$list," in *,"$1",*) return 0 ;; esac
+    case $1 in
+        iteration_done|training_done) case ",$list," in *,done,*) return 0 ;; esac ;;
+    esac
+    return 1
+}
+selected "$event" "${HOOK_EVENTS:-done,fail}" || exit 0
+
+rendered=$(NNUE_RUN_EVENT_JSON=${NNUE_EVENT_JSON:?} NNUE_NTFY_RENDER_ONLY=1 tools/events/nnue_event_ntfy.sh) || exit 1
+dry=${NNUE_NTFY_DRY_RUN:-0}
+
+if [ -n "${NNUE_AGENT_PANE:-}" ]; then
+    target=$NNUE_AGENT_PANE
+    host=
+    case $target in *:*:*) host=${target%%:*}; target=${target#*:} ;; esac
+    t=$(printf '%q' "$target")
+    paste="tmux load-buffer - && tmux send-keys -t $t C-u && tmux paste-buffer -d -p -t $t && sleep 0.5 && tmux send-keys -t $t Enter"
+    if [ "$dry" = 1 ]; then
+        printf 'addon event_hooks: would paste into %s%s:\n%s\n' "${host:+$host:}" "$target" "$rendered"
+    elif [ -n "$host" ]; then
+        printf '%s' "$rendered" | ssh -o ConnectTimeout=15 -o BatchMode=yes "$host" "$paste" \
+            && echo "addon event_hooks: $event -> $NNUE_AGENT_PANE"
+    else
+        printf '%s' "$rendered" | bash -c "$paste" && echo "addon event_hooks: $event -> $NNUE_AGENT_PANE"
+    fi
+else
+    [ -r "$HOME/.ntfy" ] && source "$HOME/.ntfy"
+    url=${NNUE_AI_STDIN_URL:-https://ntfy.wahlman.no/llmsh}
+    priority=4
+    [ "$event" = fail ] && priority=5
+    auth=()
+    [ -n "${NTFY_AUTH:-${LICHESS_NTFY_AUTH:-}}" ] && auth=(-u "${NTFY_AUTH:-${LICHESS_NTFY_AUTH:-}}")
+    if [ "$dry" = 1 ]; then
+        printf 'addon event_hooks: would publish to %s:\n%s\n' "$url" "$rendered"
+    else
+        curl -fsS -m 10 ${auth[@]+"${auth[@]}"} -H "Title: Enyo NNUE $event" -H "Priority: $priority" -H "Tags: ai-in" \
+            --data-binary "$rendered"$'\n' "$url" >/dev/null && echo "addon event_hooks: $event -> llmsh ntfy"
+    fi
+fi

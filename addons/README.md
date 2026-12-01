@@ -15,6 +15,14 @@ pipeline continues. Without addons the pipeline runs on one machine as before.
   SPRT copies the candidate net to the coordinator and fetches the
   coordinator's Stockfish-net ledger.
 
-Both are no-ops when Forge or the coordinator is not reachable.
+- `event_hooks`: delivers the HOOK_EVENTS events (default done,fail) to the
+  agent that runs the training. Launch with
+  `NNUE_AGENT_PANE=[host:]session:window.pane` to paste them into that tmux
+  pane; without it they go to the llmsh ntfy topic (NotifAI, llmsh:1.1 on
+  pwa-llm) as before. Never name the training's own shell: pasted text runs
+  there. `NNUE_AI_STDIN_ENABLE=0` turns it off.
+
+`forge` and `coordinator-sync` are no-ops when Forge or the coordinator is not
+reachable.
 `NNUE_FORGE_COORDINATOR` (default `pwa-llm`) and `NNUE_FORGE_WORKER` (default
 the short hostname) override the names.
