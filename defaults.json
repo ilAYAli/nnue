@@ -30,6 +30,19 @@
     "reader_threads": 1,
     "piece_count_target": "0.0,0.4,1.0,1.0,0.75"
   },
+  "loss": {
+    "in_offset": 270,
+    "in_scaling": 340,
+    "out_offset": 270,
+    "out_scaling": 380,
+    "pow_exp": 2.5,
+    "asymmetry": 0,
+    "tb_remap": {
+      "base": 4000,
+      "scale": 4000,
+      "decay": 0.85
+    }
+  },
   "validation": {
     "static_rows": 50000,
     "engine_threads": 1,

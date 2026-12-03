@@ -1097,8 +1097,8 @@ fn is_layer_stacks(arch: &Value) -> bool {
 /// hidden: 1024 or 1280 for the engine), l2_size (fc0 outputs including the
 /// passthrough pair, the engine layout's fc0_out: 32 or 64), l3_size, input_set ("halfkav2_hm", the default, or
 /// "enyo_halfka_32x12"), bucket_scheme ("piece_count", the default, or
-/// "phase"), fake_quantization, description, and the nnue-pytorch loss under
-/// "loss".
+/// "phase"), fake_quantization and description. The loss is a training
+/// setting (defaults.json/build.json "loss"): it changes no weight layout.
 fn layer_stack_spec(arch: &Value) -> sfls::Spec {
     let fail = |err: String| -> ! {
         eprintln!("error: layer-stacks: {err}");
@@ -1123,6 +1123,7 @@ const LAYER_STACK_LOSS_KEYS: &[(&str, f64)] = &[
     ("out_offset", 270.0),
     ("out_scaling", 380.0),
     ("pow_exp", 2.5),
+    ("asymmetry", 0.0),
 ];
 
 const LAYER_STACK_TB_REMAP_KEYS: &[(&str, f64)] = &[("base", 4000.0), ("scale", 4000.0), ("decay", 0.85)];
@@ -1165,20 +1166,21 @@ fn validate_layer_stacks(config: &Config) {
         Some("enyo-v1") => fail("net_format enyo-v1 needs widths 1024|1280/32|64/32".to_string()),
         Some(other) => fail(format!("unknown net_format {other}")),
     }
-    let loss = object_at(&config.arch, "loss");
-    if !loss.is_null() && !loss.is_object() {
-        fail("architecture.loss must be an object".to_string());
+    if !object_at(&config.arch, "loss").is_null() {
+        fail("architecture.loss is a training setting: set it under \"loss\" in defaults.json or build.json".to_string());
     }
-    if let Some(map) = loss.as_object() {
+    for (loss, path) in [(config.build.get("loss"), "build.loss"), (config.defaults.get("loss"), "defaults.loss")] {
+        let Some(loss) = loss else { continue };
+        let Some(map) = loss.as_object() else { fail(format!("{path} must be an object")) };
         for key in map.keys() {
             if key != "tb_remap" && !LAYER_STACK_LOSS_KEYS.iter().any(|(k, _)| k == key) {
-                fail(format!("unknown architecture.loss.{key}"));
+                fail(format!("unknown {path}.{key}"));
             }
         }
-    }
-    let remap = object_at(loss, "tb_remap");
-    if !(remap.is_null() || remap.is_object() || remap == &Value::Bool(false)) {
-        fail("architecture.loss.tb_remap must be an object or false".to_string());
+        let remap = object_at(loss, "tb_remap");
+        if !(remap.is_null() || remap.is_object() || remap == &Value::Bool(false)) {
+            fail(format!("{path}.tb_remap must be an object or false"));
+        }
     }
     if !matches!(training_lr_schedule(config).as_str(), "cosine" | "step" | "onecycle") {
         fail(format!("unsupported lr_schedule {}", training_lr_schedule(config)));
@@ -1208,14 +1210,17 @@ fn set_layer_stack_env(arch: &Value) {
     set_env("ENYO_BULLET_LS_INPUT_SET", spec.input_set.name());
     set_env("ENYO_BULLET_LS_BUCKET_SCHEME", spec.bucket_scheme.name());
     set_env("ENYO_BULLET_LS_FAKE_QUANT", usize::from(bool_at(arch, "fake_quantization", true)));
-    let loss = object_at(arch, "loss");
+}
+
+/// build.loss keys override defaults.loss keys one by one; tb_remap is taken whole.
+fn set_layer_stack_loss_env(config: &Config) {
     for (key, default) in LAYER_STACK_LOSS_KEYS {
-        set_env(
-            &format!("ENYO_BULLET_LOSS_{}", key.to_ascii_uppercase()),
-            f64_at(loss, key, *default),
-        );
+        let value = resolved_training_nested_value(config, "loss", key)
+            .and_then(|(value, _)| value.as_f64())
+            .unwrap_or(*default);
+        set_env(&format!("ENYO_BULLET_LOSS_{}", key.to_ascii_uppercase()), value);
     }
-    let remap = object_at(loss, "tb_remap");
+    let remap = resolved_training_nested_value(config, "loss", "tb_remap").map_or(&Value::Null, |(value, _)| value);
     set_env("ENYO_BULLET_LOSS_TB_REMAP", usize::from(remap != &Value::Bool(false)));
     for (key, default) in LAYER_STACK_TB_REMAP_KEYS {
         set_env(&format!("ENYO_BULLET_LOSS_TB_{}", key.to_ascii_uppercase()), f64_at(remap, key, *default));
@@ -2362,6 +2367,7 @@ fn cmd_run(config: &Config, force: bool) {
     set_env("ENYO_BULLET_SFBINPACK_RANDOM_SKIP", data.random_skip);
     if is_layer_stacks(&config.arch) {
         set_layer_stack_env(&config.arch);
+        set_layer_stack_loss_env(config);
     }
 
     trainer_main::run_from_env();

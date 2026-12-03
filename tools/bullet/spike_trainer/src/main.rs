@@ -2057,6 +2057,7 @@ struct LayerStackLoss {
     out_offset: f32,
     out_scaling: f32,
     pow_exp: f32,
+    asymmetry: f32,
     lambda: f32,
 }
 
@@ -2099,6 +2100,7 @@ fn train_layer_stacks(
         out_offset: env_parse("ENYO_BULLET_LOSS_OUT_OFFSET", 270.0f32),
         out_scaling: env_parse("ENYO_BULLET_LOSS_OUT_SCALING", 380.0f32),
         pow_exp: env_parse("ENYO_BULLET_LOSS_POW_EXP", 2.5f32),
+        asymmetry: env_parse("ENYO_BULLET_LOSS_ASYMMETRY", 0.0f32),
         // nnue-pytorch lambda weighs the score; Enyo's wdl weighs the result.
         lambda: 1.0 - wdl_proportion,
     };
@@ -2227,7 +2229,16 @@ fn train_layer_stacks(
                     loss.lambda * from_score + (1.0 - loss.lambda) * results
                 }
             };
-            (out, prediction.power_error(target, loss.pow_exp))
+            let error = prediction.power_error(target, loss.pow_exp);
+            // nnue-pytorch qp_asymmetry: an overestimate costs (1 + asymmetry) times
+            // as much. relu(prediction - target)^pow_exp is exactly the overestimates
+            // part of the error, so no mask is needed.
+            let error = if loss.asymmetry == 0.0 {
+                error
+            } else {
+                error + loss.asymmetry * (prediction - target).relu().abs_pow(loss.pow_exp)
+            };
+            (out, error)
         });
 
     // AdamW as nnue-pytorch's (beta 0.9/0.999), clipping as its WeightClipper:
