@@ -1251,9 +1251,12 @@ pub struct NptSkipConfig {
     pub wld_filtered: bool,
     pub soft_early_fen_skipping: i32,
     pub piece_count_filter: bool,
+    /// Wanted share by piece count at 0, 8, 16, 24 and 32 pieces.
+    pub piece_count_target: [f64; 5],
 }
 
-const PC_TARGET: [f64; 5] = [0.0, 0.4, 1.0, 1.0, 0.75];
+/// nnue-pytorch's piece-count target.
+pub const PC_TARGET: [f64; 5] = [0.0, 0.4, 1.0, 1.0, 0.75];
 const PLY_POINTS: [(f64, f64); 4] = [(0.0, 0.1), (6.0, 0.15), (10.0, 0.25), (18.0, 0.75)];
 const MAX_PC_SKIP_RATE: f64 = 0.975;
 /// Entries a thread counts before it folds its piece-count histogram into the
@@ -1263,9 +1266,8 @@ const PC_SYNC: u32 = 4096;
 /// per-thread histogram every 10000 entries; the shared one sees ~threads x).
 const PC_HALF_LIFE: f64 = 160_000.0;
 
-fn pc_target_weight(pc: usize) -> f64 {
+fn pc_target_weight(pc: usize, y: [f64; 5]) -> f64 {
     let x = pc as f64;
-    let y = PC_TARGET;
     if x <= 0.0 {
         return y[0];
     }
@@ -1356,7 +1358,7 @@ fn uniform01() -> f64 {
     })
 }
 
-fn piece_count_accept(pc: usize) -> f64 {
+fn piece_count_accept(pc: usize, target: [f64; 5]) -> f64 {
     let (mut counts, mut n) = PC_LOCAL.with(Cell::get);
     counts[pc] += 1;
     n += 1;
@@ -1373,7 +1375,7 @@ fn piece_count_accept(pc: usize) -> f64 {
             shared.total *= 0.5;
             shared.since_halving = 0.0;
         }
-        let weights: Vec<f64> = (0..33).map(pc_target_weight).collect();
+        let weights: Vec<f64> = (0..33).map(|pc| pc_target_weight(pc, target)).collect();
         let weight_total: f64 = weights.iter().sum();
         let ratio = |i: usize| (shared.total * weights[i]) / (weight_total * shared.counts[i]);
         let min_ratio = (0..33)
@@ -1440,7 +1442,7 @@ pub fn npt_skip_predicate(config: NptSkipConfig) -> impl Fn(&TrainingDataEntry) 
         }
         if config.piece_count_filter {
             let pc = e.pos.occupied().count() as usize;
-            if pc > 32 || uniform01() >= piece_count_accept(pc) {
+            if pc > 32 || uniform01() >= piece_count_accept(pc, config.piece_count_target) {
                 return false;
             }
         }

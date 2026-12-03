@@ -2338,12 +2338,22 @@ fn train_layer_stacks(
                 wld_filtered: true,
                 soft_early_fen_skipping: 20,
                 piece_count_filter: true,
+                piece_count_target: piece_count_target(),
             };
             println!("skip_predicate=nnue-pytorch {config:?}");
             run_with_filter!(sfls::npt_skip_predicate(config))
         }
         other => panic!("unsupported sfbinpack skip_predicate={other}"),
     }
+}
+
+fn piece_count_target() -> [f64; 5] {
+    let text = env_string("ENYO_BULLET_SFBINPACK_PIECE_COUNT_TARGET", "");
+    if text.is_empty() {
+        return enyo_bullet_spike::sf_layer_stacks::PC_TARGET;
+    }
+    let values: Vec<f64> = text.split(',').map(|v| v.trim().parse().expect("piece_count_target value")).collect();
+    values.try_into().expect("piece_count_target needs 5 values (0, 8, 16, 24, 32 pieces)")
 }
 
 fn main() {

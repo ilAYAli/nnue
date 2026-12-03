@@ -1,13 +1,13 @@
 {
-  "run": "enyo-28.2.4",
-  "hypothesis": "28.2.1 recipe with peak lr 4e-4 instead of 2e-4: is the main line held back by its learning rate?",
+  "run": "enyo-29.1.2",
+  "hypothesis": "29.0.1 trails nn-1a298 most in endgames (held-out loss at 3-16 pieces orders our nets by per-node Elo; 17-32 pieces it does not), and the nnue-pytorch piece-count target (0.4 at 8 pieces) gives positions with <=16 pieces only 34% of training against 48% in the data: raise the 8-piece weight to 0.8 (43%), recipe otherwise as 29.1.1",
   "loader": "sfbinpack",
   "batch_size": 65536,
   "batches": 1526,
   "superbatches": 280,
   "save_rate": 20,
-  "lr": 0.0004,
-  "final_lr": 1.6E-8,
+  "lr": 0.0002,
+  "final_lr": 1.6e-08,
   "lr_schedule": "onecycle",
   "lr_warmup_pct": 0.05,
   "lr_start_div": 25.0,
@@ -21,7 +21,8 @@
     "random_skip": 3,
     "min_ply": 19,
     "skip_predicate": "nnue-pytorch",
-    "reader_threads": 8
+    "reader_threads": 8,
+    "piece_count_target": "0.0,0.8,1.0,1.0,0.75"
   },
-  "continue_from": "enyo-28.1.3"
+  "continue_from": "enyo-29.0.1"
 }

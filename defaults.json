@@ -27,7 +27,8 @@
     "interleave": false,
     "random_skip": 0,
     "skip_predicate": "enyo",
-    "reader_threads": 1
+    "reader_threads": 1,
+    "piece_count_target": "0.0,0.4,1.0,1.0,0.75"
   },
   "validation": {
     "static_rows": 50000,

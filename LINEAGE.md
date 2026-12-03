@@ -38,11 +38,13 @@ speed in Enyo hides its strength).
 | 31.0.1 | - | candidate | architecture 31 = 1280 and fc0 64: 28.1.3 widened in both + 28B (28.2.1 recipe) | -6.3 +-8.7 vs 28.1 timed (1500 games); +17.9 +-9.0 vs 28.1 at 25k nodes; -19.2 vs nn-1a298: equal to 29.0.1 per node and slower; not promoted |
 | 28.2.4 | - | candidate | 28.1 + 28B, the 28.2.1 recipe with peak lr 4e-4 instead of 2e-4 | -3.2 +-8.3 vs 28.1 timed (1500 games); +3.5 +-9.0 vs 28.1 at 25k nodes; not promoted |
 | 29.1.1 | - | candidate | 29.0.1 + 28B with its own recipe (second stage on the same 21 BT4 files) | +4.6 +-8.9 vs 29.0 timed (1500 games); +3.8 +-8.8 vs 29.0 at 25k nodes (29.0.1 -27.2, 29.1.1 -23.4 vs nn-1a298, enyo_b8ec454); not promoted |
+| **29.1.2** | **29.1** | **main line** | 29.0.1 + 28B, second stage on the 21 BT4 files with piece-count target 0.8 at 8 pieces (default 0.4) | +3.0 +-5.6 [0, 5] and +1.5 +-5.6 [-3, 1] vs 29.0 at 25k nodes (5000 games each; pooled about +2.3 +-4.0, LOS 87%): promoted as a continuation with no regression |
 
 Notes:
 - `enyo-28.0.0` was named `enyo-28.0.0-rc1` until 2026-11-30 (file, header name, header architecture 26 -> 28 and sprt.db renamed; weights unchanged).
 - Leela BT4 labels gave 28.1 its gain. More data (28.2.1) and a longer stage (28.2.2) gave none.
 - Width 1280 lost to 1024 on the old labels (27.0.0-rc1). With BT4 labels it gains per node (29.0.1) but costs 12-15% nodes/s; fc0 64 adds nothing on top (31.0.1).
+- Our nets trail nn-1a298 mostly at 3-16 pieces, in decided minor and rook endings (held-out loss on test80-2024-03). More endgame weight in training (29.1.2) moved accuracy to <=8 pieces at the expense of the rest: the second stage, not the weighting, made 29.1.2 better.
 - Architectures 1-25 and the per-run log: `git show 4d9d993a:LINEAGE.md`.
 
 ## Reservations

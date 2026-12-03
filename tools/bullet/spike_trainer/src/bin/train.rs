@@ -1226,6 +1226,12 @@ fn training_lr_schedule(config: &Config) -> String {
     training_string(config, "lr_schedule", "cosine")
 }
 
+fn training_piece_count_target(config: &Config) -> String {
+    resolved_training_nested_value(config, "sfbinpack", "piece_count_target")
+        .map(|(value, path)| value_string(value, &path))
+        .unwrap_or_default()
+}
+
 fn training_skip_predicate(config: &Config) -> String {
     resolved_training_nested_value(config, "sfbinpack", "skip_predicate")
         .map(|(value, path)| value_string(value, &path))
@@ -2261,6 +2267,7 @@ fn cmd_run(config: &Config, force: bool) {
     set_env("ENYO_BULLET_LR_WARMUP_PCT", training_f64(config, "lr_warmup_pct", 0.0));
     set_env("ENYO_BULLET_LR_START_DIV", training_f64(config, "lr_start_div", 25.0));
     set_env("ENYO_BULLET_SFBINPACK_SKIP_PREDICATE", training_skip_predicate(config));
+    set_env("ENYO_BULLET_SFBINPACK_PIECE_COUNT_TARGET", training_piece_count_target(config));
     set_env(
         "ENYO_BULLET_SFBINPACK_READER_THREADS",
         training_nested_usize(config, "sfbinpack", "reader_threads", 1),
