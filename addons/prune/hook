@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# After training and export pass, only the last checkpoint is still needed: a
+# rerun reuses the run from it (with init/ and the provenance) and
+# continue_from resumes from its optimiser state. Earlier checkpoints only
+# resume an unfinished run, and are ~90% of a run directory. A failed run is
+# never pruned. NNUE_KEEP_CHECKPOINTS=1 keeps them all, e.g. to study a run.
+set -uo pipefail
+event=$1 phase=$2
+[ "$event" = phase_done ] && [ "$phase" = train ] || exit 0
+[ "${NNUE_KEEP_CHECKPOINTS:-0}" = 1 ] && exit 0
+dir=${NNUE_RUN_DIR:-runs/${NNUE_RUN:-}}/checkpoints
+[ -d "$dir" ] || exit 0
+last=$(ls -1 "$dir" | grep -E -- "-[0-9]+$" | sort -t- -k2 -n | tail -1)
+[ -n "$last" ] && [ -f "$dir/$last/optimiser_state/weights.bin" ] || exit 0
+freed=0
+for c in "$dir"/*; do
+    [ "$(basename "$c")" = "$last" ] && continue
+    [[ "$(basename "$c")" =~ -[0-9]+$ ]] || continue
+    freed=$((freed + $(du -sm "$c" | cut -f1)))
+    rm -rf -- "$c"
+done
+echo "prune: kept $dir/$last, freed ${freed} MB"

@@ -17,4 +17,8 @@ pipeline continues. Without addons the pipeline runs on one machine as before.
   pwa-llm) as before. Never name the training's own shell: pasted text runs
   there. `NNUE_AI_STDIN_ENABLE=0` turns it off.
 
+- `prune`: when training and export pass, deletes every checkpoint of the run
+  but the last (a rerun and `continue_from` need only that one, with `init/`).
+  Failed runs are left alone; `NNUE_KEEP_CHECKPOINTS=1` keeps them all.
+
 `forge` does nothing where the `forge` command is missing.
