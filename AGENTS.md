@@ -52,6 +52,20 @@ or explicitly approved architecture changes specified in `architecture.json`
 21. Commit unrelated changes individually; never bundle them into the same commit as the active iteration's tracked diff. A build-critical source change required for an iteration belongs in that iteration's commit with `build.json` (and `architecture.json` when applicable). A semantic trainer change is its own experiment and must not be combined with a corpus or hyperparameter change.
 22. Training/testing should always be active; never stop unless user interaction is required.
 23. All build.json changes should be valudated with SPRT
+23a. Net gate (25k nodes, `./nnue train`; real gains are ~+3 Elo, which a
+    5000-game [0, 5] gate cannot show, and games cost power):
+    - Screen first: a candidate whose held-out loss at 3-16 pieces
+      (test80-2024-03, never trained on) is not better than its parent's
+      plays no games.
+    - Continuations (same recipe, more data or training) are gated for
+      no regression: `SPRT_ELO0=-3 SPRT_ELO1=1 GATE_KEEP_LOS=50`,
+      cap 5000 (at the cap, an estimate >= 0 passes).
+    - Recipe changes (one new variable) keep [0, 5], cap 5000. A positive
+      but unproven change is not promoted; it rides along in the next
+      continuation.
+    - Every 3-4 promotions, play 10000 games at 25k nodes against the
+      lineage anchor (enyo-29.0.1, about +-4 Elo) to catch neutral
+      promotions adding up to a loss.
 # Candidate vs its continue_from/parent net; early H0/H1 stopping enabled
 ```
 HOOK_EVENTS=fail,done GAMES=10000 \
