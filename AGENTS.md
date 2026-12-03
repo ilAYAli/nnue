@@ -53,18 +53,19 @@ or explicitly approved architecture changes specified in `architecture.json`
 22. Training/testing should always be active; never stop unless user interaction is required.
 23. All build.json changes should be valudated with SPRT
 23a. Net gate (25k nodes, `./nnue train`; real gains are ~+3 Elo, which a
-    5000-game [0, 5] gate cannot show, and games cost power):
+    5000-game [0, 5] gate cannot show; 5000 games at 25k nodes take about
+    12 minutes on the fleet, so long gates are cheap):
     - Screen first: a candidate whose held-out loss at 3-16 pieces
       (test80-2024-03, never trained on) is not better than its parent's
       plays no games.
     - Continuations (same recipe, more data or training) are gated for
-      no regression: `SPRT_ELO0=-3 SPRT_ELO1=1 GATE_KEEP_LOS=50`,
-      cap 5000 (at the cap, an estimate >= 0 passes).
-    - Recipe changes (one new variable) keep [0, 5], cap 5000. A positive
-      but unproven change is not promoted; it rides along in the next
-      continuation.
-    - Every 3-4 promotions, play 10000 games at 25k nodes against the
-      lineage anchor (enyo-29.0.1, about +-4 Elo) to catch neutral
+      no regression: `SPRT_ELO0=-3 SPRT_ELO1=1 GATE_KEEP_LOS=50
+      GAMES=10000` (at the cap, an estimate >= 0 passes).
+    - Recipe changes (one new variable): `SPRT_ELO0=0 SPRT_ELO1=3
+      GAMES=20000` (about +-2.8 Elo at the cap). A positive but unproven
+      change is not promoted; it rides along in the next continuation.
+    - Every 3-4 promotions, play 20000 games at 25k nodes against the
+      lineage anchor (enyo-29.0.1, about +-2.8 Elo) to catch neutral
       promotions adding up to a loss.
 # Candidate vs its continue_from/parent net; early H0/H1 stopping enabled
 ```
