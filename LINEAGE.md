@@ -39,6 +39,10 @@ speed in Enyo hides its strength).
 | 28.2.4 | - | candidate | 28.1 + 28B, the 28.2.1 recipe with peak lr 4e-4 instead of 2e-4 | -3.2 +-8.3 vs 28.1 timed (1500 games); +3.5 +-9.0 vs 28.1 at 25k nodes; not promoted |
 | 29.1.1 | - | candidate | 29.0.1 + 28B with its own recipe (second stage on the same 21 BT4 files) | +4.6 +-8.9 vs 29.0 timed (1500 games); +3.8 +-8.8 vs 29.0 at 25k nodes (29.0.1 -27.2, 29.1.1 -23.4 vs nn-1a298, enyo_b8ec454); not promoted |
 | **29.1.2** | **29.1** | **main line** | 29.0.1 + 28B, second stage on the 21 BT4 files with piece-count target 0.8 at 8 pieces (default 0.4) | +3.0 +-5.6 [0, 5] and +1.5 +-5.6 [-3, 1] vs 29.0 at 25k nodes (5000 games each; pooled about +2.3 +-4.0, LOS 87%): promoted as a continuation with no regression |
+| 29.2.1 | - | screen | 29.1.2 + 4B, our loss (control for 29.2.2/29.2.3) | held-out 3-16 loss 50.13 (29.1.2 50.03): no change |
+| 29.2.2 | - | screen | as 29.2.1 with SF19 loss constants (pow 2.434, in 285.27/295.65, out 289.13/379.99) | held-out 3-16 50.20: no gain; output scale becomes nn-1a298s |
+| 29.2.3 | - | screen | as 29.2.2 plus asymmetry 0.2287 | held-out vs results better (3-16 235.59 vs 236.67), vs scores 17-32 worse (42.60 vs 41.72); +0.3 +-5.6 vs 29.2.1 at 25k nodes (5000 games): neutral, not adopted |
+| **29.2.4** | **29.2** | **main line** | 29.1.2 + 112B (4x a stage) on all 42 BT4 relabel files (653 GB, was 21), recipe as 29.1.2 | +7.7 +-5.1 [-3, 1] vs 29.1 at 25k nodes (LLR 2.30/2.20, LOS 99.8%, 5898 games): promoted; -14.9 +-6.4 vs nn-1a298 (4000 games); held-out 3-16 loss 48.51 (29.1.2 50.03, nn-1a298 47.73) |
 
 Notes:
 - `enyo-28.0.0` was named `enyo-28.0.0-rc1` until 2026-11-30 (file, header name, header architecture 26 -> 28 and sprt.db renamed; weights unchanged).
@@ -49,3 +53,5 @@ Notes:
 
 ## Reservations
 
+
+- enyo-28.2.5: pwa-hak, 28.1.3 + 112B on all 42 BT4 relabel files, width 1024 (29.2.4 recipe; 1024 beat 1280 timed -4.3 +-3.4) (2026-12-04)
