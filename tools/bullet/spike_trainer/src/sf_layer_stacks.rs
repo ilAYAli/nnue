@@ -57,6 +57,12 @@ pub const HALFKA_EXPORT_FEATURES: usize = KING_BUCKETS * EXPORT_PLANES;
 pub const INPUTS: usize = THREAT_FEATURES + HALFKA_FEATURES;
 pub const STACKS: usize = 8;
 pub const PSQT_BUCKETS: usize = 8;
+/// Layer stacks of `BucketScheme::PhaseFine`.
+pub const FINE_STACKS: usize = 16;
+/// The phase bucket (PSQT bucket) of each `BucketScheme::PhaseFine` stack.
+/// Every stack's phases lie inside one phase bucket, so a phase net whose
+/// stacks are copied this way evaluates exactly as before.
+pub const FINE_STACK_PSQT_BUCKET: [usize; FINE_STACKS] = [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 5, 6, 7];
 
 // nnue-pytorch QuantizationConfig defaults.
 pub const NNUE2SCORE: f32 = 600.0;
@@ -161,6 +167,12 @@ pub enum BucketScheme {
     /// phases 0-3 are bucket 0 and every further three points one bucket up.
     /// bucket_scheme 1.
     Phase,
+    /// Enyo fine game phase: one stack for each phase 0-10, one for 11-12,
+    /// then the phase buckets 13-15, 16-18, 19-21 and 22-24 (16 stacks).
+    /// Phase 0-3 shared one stack, yet the nets lose most to nn-1a298 at
+    /// phases 1 and 3 (minor piece or rook against minor, with pawns). PSQT
+    /// buckets stay the phase scheme's. bucket_scheme 2.
+    PhaseFine,
 }
 
 impl BucketScheme {
@@ -168,7 +180,8 @@ impl BucketScheme {
         match name {
             "piece_count" => Ok(BucketScheme::PieceCount),
             "phase" => Ok(BucketScheme::Phase),
-            other => Err(format!("unknown bucket_scheme {other} (piece_count or phase)")),
+            "phase_fine" => Ok(BucketScheme::PhaseFine),
+            other => Err(format!("unknown bucket_scheme {other} (piece_count, phase or phase_fine)")),
         }
     }
 
@@ -176,6 +189,7 @@ impl BucketScheme {
         match self {
             BucketScheme::PieceCount => "piece_count",
             BucketScheme::Phase => "phase",
+            BucketScheme::PhaseFine => "phase_fine",
         }
     }
 
@@ -184,14 +198,39 @@ impl BucketScheme {
         match self {
             BucketScheme::PieceCount => 0,
             BucketScheme::Phase => 1,
+            BucketScheme::PhaseFine => 2,
         }
     }
 
-    /// Layer-stack and PSQT bucket of a position.
+    /// Layer stack of a position (also its PSQT bucket, except for
+    /// `PhaseFine`).
     pub fn bucket(self, pos: &ChessBoard) -> usize {
         match self {
             BucketScheme::PieceCount => stack_index(pos.occ().count_ones()),
             BucketScheme::Phase => phase_index(pos),
+            BucketScheme::PhaseFine => phase_fine_index(pos),
+        }
+    }
+
+    pub fn stacks(self) -> usize {
+        match self {
+            BucketScheme::PhaseFine => FINE_STACKS,
+            BucketScheme::PieceCount | BucketScheme::Phase => STACKS,
+        }
+    }
+
+    pub fn psqt_bucket(self, pos: &ChessBoard) -> usize {
+        match self {
+            BucketScheme::PhaseFine => phase_index(pos),
+            BucketScheme::PieceCount | BucketScheme::Phase => self.bucket(pos),
+        }
+    }
+
+    /// The PSQT bucket a layer stack adds.
+    pub fn stack_psqt_bucket(self, stack: usize) -> usize {
+        match self {
+            BucketScheme::PhaseFine => FINE_STACK_PSQT_BUCKET[stack],
+            BucketScheme::PieceCount | BucketScheme::Phase => stack,
         }
     }
 }
@@ -230,6 +269,10 @@ impl Spec {
             && ((self.l1, self.l2) == (Self::STOCKFISH.l1, Self::STOCKFISH.l2) || !self.engine_widths())
     }
 
+    pub fn stacks(self) -> usize {
+        self.bucket_scheme.stacks()
+    }
+
     pub fn validate(self) -> Result<(), String> {
         if self.l1 == 0 || self.l1 % 64 != 0 {
             return Err(format!("layer-stacks hidden (L1) must be a positive multiple of 64, got {}", self.l1));
@@ -244,6 +287,7 @@ impl Spec {
     /// stores it: element (row, col) at col * rows + row.
     pub fn weight_shapes(self) -> Vec<(&'static str, usize, usize)> {
         let Spec { l1, l2, l3, .. } = self;
+        let stacks = self.stacks();
         vec![
             ("l0t", l1, THREAT_FEATURES),
             ("l0h", l1, HALFKA_FEATURES),
@@ -252,14 +296,14 @@ impl Spec {
             ("p0t", PSQT_BUCKETS, THREAT_FEATURES),
             ("p0h", PSQT_BUCKETS, HALFKA_FEATURES),
             ("p0v", PSQT_BUCKETS, PLANES),
-            ("l1w", STACKS * l2, l1),
-            ("l1b", STACKS * l2, 1),
+            ("l1w", stacks * l2, l1),
+            ("l1b", stacks * l2, 1),
             ("l1f", l2, l1),
             ("l1fb", l2, 1),
-            ("l2w", STACKS * l3, 2 * l2),
-            ("l2b", STACKS * l3, 1),
-            ("l3w", STACKS, 2 * l2 + 2 * l3),
-            ("l3b", STACKS, 1),
+            ("l2w", stacks * l3, 2 * l2),
+            ("l2b", stacks * l3, 1),
+            ("l3w", stacks, 2 * l2 + 2 * l3),
+            ("l3b", stacks, 1),
         ]
     }
 
@@ -398,23 +442,37 @@ pub fn stack_index(pieces: u32) -> usize {
     ((pieces.max(1) - 1) / 4).min(STACKS as u32 - 1) as usize
 }
 
-/// Phase bucket (`BucketScheme::Phase`): min(7, phase * 8 / 25) with
-/// phase = min(24, N + B + 2 R + 4 Q) over both sides.
-pub fn phase_index(pos: &ChessBoard) -> usize {
+/// min(24, N + B + 2 R + 4 Q) over both sides.
+fn game_phase(pos: &ChessBoard) -> u32 {
     // Bullet piece types: pawn 0, knight 1, bishop 2, rook 3, queen 4, king 5.
     const PHASE: [u32; 8] = [0, 1, 1, 2, 4, 0, 0, 0];
     let phase: u32 = pos.into_iter().map(|(piece, _)| PHASE[usize::from(piece & 7)]).sum();
-    (phase.min(24) * 8 / 25).min(STACKS as u32 - 1) as usize
+    phase.min(24)
 }
 
-/// Bullet's output buckets: the layer stack (and PSQT bucket) of a position.
+/// Phase bucket (`BucketScheme::Phase`): min(7, phase * 8 / 25).
+pub fn phase_index(pos: &ChessBoard) -> usize {
+    (game_phase(pos) * 8 / 25).min(STACKS as u32 - 1) as usize
+}
+
+/// Fine phase stack (`BucketScheme::PhaseFine`).
+pub fn phase_fine_index(pos: &ChessBoard) -> usize {
+    match game_phase(pos) as usize {
+        phase @ 0..=10 => phase,
+        11 | 12 => 11,
+        phase => 12 + (phase - 13) / 3,
+    }
+}
+
+/// Bullet's output buckets: the layer stack of a position. Bullet fixes the
+/// bucket count at compile time, so N is the scheme's `stacks()`.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct LayerStackBuckets {
+pub struct LayerStackBuckets<const N: usize = STACKS> {
     pub scheme: BucketScheme,
 }
 
-impl OutputBuckets<ChessBoard> for LayerStackBuckets {
-    const BUCKETS: usize = STACKS;
+impl<const N: usize> OutputBuckets<ChessBoard> for LayerStackBuckets<N> {
+    const BUCKETS: usize = N;
 
     fn bucket(&self, pos: &ChessBoard) -> u8 {
         self.scheme.bucket(pos) as u8
@@ -435,6 +493,7 @@ fn uniform(rng: &mut ChaCha8Rng, len: usize, bound: f32) -> Vec<f32> {
 /// output bias and the fc0 factoriser zero.
 pub fn initial_weights(spec: Spec, seed: u64) -> Weights {
     let Spec { l1, l2, l3, input_set, .. } = spec;
+    let stacks = spec.stacks();
     let mut weights = Weights::new();
     let mut tensor = |id: &str, values: Vec<f32>| {
         weights.insert(id.to_string(), values);
@@ -472,14 +531,14 @@ pub fn initial_weights(spec: Spec, seed: u64) -> Weights {
         let bound = (1.0 / inputs as f32).sqrt();
         let base = uniform(rng, inputs * outputs, bound);
         let bias = uniform(rng, outputs, bound);
-        let mut w = vec![0.0; inputs * outputs * STACKS];
+        let mut w = vec![0.0; inputs * outputs * stacks];
         for i in 0..inputs {
-            for s in 0..STACKS {
-                let start = i * outputs * STACKS + s * outputs;
+            for s in 0..stacks {
+                let start = i * outputs * stacks + s * outputs;
                 w[start..start + outputs].copy_from_slice(&base[i * outputs..(i + 1) * outputs]);
             }
         }
-        (w, bias.repeat(STACKS))
+        (w, bias.repeat(stacks))
     };
     let (w, b) = stacked(&mut rng("l1"), l1, l2);
     tensor("l1w", w);
@@ -491,7 +550,7 @@ pub fn initial_weights(spec: Spec, seed: u64) -> Weights {
     tensor("l2b", b);
     let (w, _) = stacked(&mut rng("l3"), 2 * l2 + 2 * l3, 1);
     tensor("l3w", w);
-    tensor("l3b", vec![0.0; STACKS]);
+    tensor("l3b", vec![0.0; stacks]);
     weights
 }
 
@@ -682,8 +741,9 @@ fn quantise_net(spec: Spec, weights: &Weights) -> Result<QuantNet, String> {
     let l2b = tensor(spec, weights, "l2b")?;
     let l3w = tensor(spec, weights, "l3w")?;
     let l3b = tensor(spec, weights, "l3b")?;
-    let mut stacks = Vec::with_capacity(STACKS);
-    for stack in 0..STACKS {
+    let stack_count = spec.stacks();
+    let mut stacks = Vec::with_capacity(stack_count);
+    for stack in 0..stack_count {
         let mut s = QuantStack {
             fc0_biases: Vec::with_capacity(l2),
             fc0_weights: Vec::with_capacity(l2 * l1),
@@ -699,7 +759,7 @@ fn quantise_net(spec: Spec, weights: &Weights) -> Result<QuantNet, String> {
         }
         for o in 0..l2 {
             for i in 0..l1 {
-                let w = (l1w[i * STACKS * l2 + stack * l2 + o] + l1f[i * l2 + o])
+                let w = (l1w[i * stack_count * l2 + stack * l2 + o] + l1f[i * l2 + o])
                     .clamp(-127.0 / FC0_SCALE, 127.0 / FC0_SCALE);
                 s.fc0_weights.push(quantise(w, FC0_SCALE, I8_RANGE.0, I8_RANGE.1, "fc0 weight")?);
             }
@@ -716,7 +776,7 @@ fn quantise_net(spec: Spec, weights: &Weights) -> Result<QuantNet, String> {
         for o in 0..l3 {
             for i in 0..2 * l2 {
                 s.fc1_weights.push(quantise(
-                    l2w[i * STACKS * l3 + stack * l3 + o],
+                    l2w[i * stack_count * l3 + stack * l3 + o],
                     FC1_SCALE,
                     I8_RANGE.0,
                     I8_RANGE.1,
@@ -726,7 +786,7 @@ fn quantise_net(spec: Spec, weights: &Weights) -> Result<QuantNet, String> {
         }
         s.fc2_bias = quantise(l3b[stack], FC2_SCALE * HIDDEN_ONE, I32_RANGE.0, I32_RANGE.1, "fc2 bias")?;
         for i in 0..2 * l2 + 2 * l3 {
-            s.fc2_weights.push(quantise(l3w[i * STACKS + stack], FC2_SCALE, I8_RANGE.0, I8_RANGE.1, "fc2 weight")?);
+            s.fc2_weights.push(quantise(l3w[i * stack_count + stack], FC2_SCALE, I8_RANGE.0, I8_RANGE.1, "fc2 weight")?);
         }
         stacks.push(s);
     }
@@ -759,28 +819,29 @@ fn dequantise_net(spec: Spec, q: &QuantNet) -> Weights {
     weights.insert("l0v".into(), vec![0.0; PLANES * l1]);
     weights.insert("p0v".into(), vec![0.0; PLANES * PSQT_BUCKETS]);
 
-    let mut l1w = vec![0.0; STACKS * l2 * l1];
-    let mut l1b = vec![0.0; STACKS * l2];
-    let mut l2w = vec![0.0; STACKS * l3 * 2 * l2];
-    let mut l2b = vec![0.0; STACKS * l3];
-    let mut l3w = vec![0.0; STACKS * (2 * l2 + 2 * l3)];
-    let mut l3b = vec![0.0; STACKS];
+    let stack_count = spec.stacks();
+    let mut l1w = vec![0.0; stack_count * l2 * l1];
+    let mut l1b = vec![0.0; stack_count * l2];
+    let mut l2w = vec![0.0; stack_count * l3 * 2 * l2];
+    let mut l2b = vec![0.0; stack_count * l3];
+    let mut l3w = vec![0.0; stack_count * (2 * l2 + 2 * l3)];
+    let mut l3b = vec![0.0; stack_count];
     for (stack, s) in q.stacks.iter().enumerate() {
         for o in 0..l2 {
             l1b[stack * l2 + o] = s.fc0_biases[o] as f32 / (FC0_SCALE * HIDDEN_ONE);
             for i in 0..l1 {
-                l1w[i * STACKS * l2 + stack * l2 + o] = s.fc0_weights[o * l1 + i] as f32 / FC0_SCALE;
+                l1w[i * stack_count * l2 + stack * l2 + o] = s.fc0_weights[o * l1 + i] as f32 / FC0_SCALE;
             }
         }
         for o in 0..l3 {
             l2b[stack * l3 + o] = s.fc1_biases[o] as f32 / (FC1_SCALE * HIDDEN_ONE);
             for i in 0..2 * l2 {
-                l2w[i * STACKS * l3 + stack * l3 + o] = s.fc1_weights[o * 2 * l2 + i] as f32 / FC1_SCALE;
+                l2w[i * stack_count * l3 + stack * l3 + o] = s.fc1_weights[o * 2 * l2 + i] as f32 / FC1_SCALE;
             }
         }
         l3b[stack] = s.fc2_bias as f32 / (FC2_SCALE * HIDDEN_ONE);
         for i in 0..2 * l2 + 2 * l3 {
-            l3w[i * STACKS + stack] = s.fc2_weights[i] as f32 / FC2_SCALE;
+            l3w[i * stack_count + stack] = s.fc2_weights[i] as f32 / FC2_SCALE;
         }
     }
     weights.insert("l1w".into(), l1w);
@@ -1025,7 +1086,7 @@ fn enyo_layout(spec: Spec) -> [u32; 8] {
         1,
         spec.l1 as u32,
         PSQT_BUCKETS as u32,
-        STACKS as u32,
+        spec.stacks() as u32,
         spec.l2 as u32,
         spec.l3 as u32,
         spec.bucket_scheme.layout_id(),
@@ -1139,8 +1200,8 @@ pub fn import_enyo_v1(spec: Spec, bytes: &[u8]) -> Result<(Weights, Vec<(String,
     let halfka_psqt = r.leb128_sized(input_set.export_rows() * PSQT_BUCKETS, "halfka psqt")?;
     let threat_weights = r.i8s(THREAT_FEATURES * l1, "threat weights")?;
     let threat_psqt = r.leb128_sized(THREAT_FEATURES * PSQT_BUCKETS, "threat psqt")?;
-    let mut stacks = Vec::with_capacity(STACKS);
-    for _ in 0..STACKS {
+    let mut stacks = Vec::with_capacity(spec.stacks());
+    for _ in 0..spec.stacks() {
         stacks.push(QuantStack {
             fc0_biases: r.i32s(l2, "fc0 bias")?,
             fc0_weights: r.i8s(l2 * l1, "fc0 weights")?,
@@ -1163,7 +1224,7 @@ pub fn psqt_term(spec: Spec, weights: &Weights, pos: &ChessBoard) -> Result<f32,
     let p0t = tensor(spec, weights, "p0t")?;
     let p0h = tensor(spec, weights, "p0h")?;
     let p0v = tensor(spec, weights, "p0v")?;
-    let bucket = spec.bucket_scheme.bucket(pos);
+    let bucket = spec.bucket_scheme.psqt_bucket(pos);
     let row = |feature: usize| {
         if feature < THREAT_FEATURES {
             p0t[feature * PSQT_BUCKETS + bucket]
@@ -1580,7 +1641,7 @@ mod tests {
 
     #[test]
     fn enyo_v1_layout_carries_fc0_out_and_bucket_scheme() {
-        for (l2, bucket_scheme) in [(4, BucketScheme::Phase), (8, BucketScheme::PieceCount), (8, BucketScheme::Phase)] {
+        for (l2, bucket_scheme) in [(4, BucketScheme::Phase), (8, BucketScheme::PieceCount), (8, BucketScheme::Phase), (4, BucketScheme::PhaseFine)] {
             for input_set in [InputSet::HalfKav2Hm, InputSet::EnyoHalfKa32x12] {
                 let spec = Spec { l1: 64, l2, l3: 4, input_set, bucket_scheme };
                 let first = export_enyo_v1(spec, &noisy_weights(spec), &test_metadata(), 28).unwrap();
@@ -1591,7 +1652,7 @@ mod tests {
                 assert_eq!(export_enyo_v1(spec, &imported, &metadata, 28).unwrap(), first, "{spec:?}");
                 let other_scheme = match bucket_scheme {
                     BucketScheme::PieceCount => BucketScheme::Phase,
-                    BucketScheme::Phase => BucketScheme::PieceCount,
+                    BucketScheme::Phase | BucketScheme::PhaseFine => BucketScheme::PieceCount,
                 };
                 let err = import_enyo_v1(Spec { bucket_scheme: other_scheme, ..spec }, &first).unwrap_err();
                 assert!(err.contains("bucket_scheme"), "{err}");
@@ -1648,6 +1709,34 @@ mod tests {
         let by_phase: Vec<u32> = (0..=24).map(|phase: u32| (phase * 8 / 25).min(7)).collect();
         assert_eq!(by_phase[..4], [0; 4]);
         assert_eq!(by_phase[22..], [7; 3]);
+    }
+
+    #[test]
+    fn phase_fine_stacks_split_the_phase_buckets() {
+        let fine = |fen: &str| {
+            let pos = board(fen);
+            (BucketScheme::PhaseFine.bucket(&pos), BucketScheme::PhaseFine.psqt_bucket(&pos))
+        };
+        assert_eq!(fine("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"), (15, 7));
+        assert_eq!(fine("8/2p5/3p4/1P1Pp1k1/4P3/5K2/8/8 w - - 0 40"), (0, 0));
+        assert_eq!(fine("4k3/8/8/8/8/8/8/3NK3 w - - 0 1"), (1, 0));
+        assert_eq!(fine("4k3/8/8/8/8/8/8/2RNK3 w - - 0 1"), (3, 0));
+        assert_eq!(fine("3rk3/pppq1ppp/8/8/8/8/PPPQ1PPP/3RK3 w - - 0 1"), (11, 3));
+        // Every phase 0..=24: the stack lies inside the phase bucket it adds.
+        for phase in 0..=24_usize {
+            let stack = match phase {
+                0..=10 => phase,
+                11 | 12 => 11,
+                _ => 12 + (phase - 13) / 3,
+            };
+            assert_eq!(FINE_STACK_PSQT_BUCKET[stack], (phase * 8 / 25).min(7), "phase {phase}");
+        }
+        let spec = Spec { l1: 64, l2: 4, l3: 4, input_set: InputSet::HalfKav2Hm, bucket_scheme: BucketScheme::PhaseFine };
+        assert_eq!(spec.stacks(), 16);
+        let net = export_enyo_v1(spec, &noisy_weights(spec), &test_metadata(), 32).unwrap();
+        let layout = ENYO_HEADER_SIZE + u32::from_le_bytes(net[16..20].try_into().unwrap()) as usize;
+        let field = |i: usize| u32::from_le_bytes(net[layout + 4 * i..layout + 4 * i + 4].try_into().unwrap());
+        assert_eq!((field(3), field(4), field(7)), (8, 16, 2));
     }
 
     #[test]

@@ -2061,8 +2061,10 @@ struct LayerStackLoss {
     lambda: f32,
 }
 
+/// STACK_COUNT is `spec.stacks()`: Bullet's output buckets are a
+/// compile-time count.
 #[allow(clippy::too_many_arguments)]
-fn train_layer_stacks(
+fn train_layer_stacks<const STACK_COUNT: usize>(
     dataset: String,
     output: String,
     net_id: String,
@@ -2083,6 +2085,7 @@ fn train_layer_stacks(
     use enyo_bullet_spike::sf_layer_stacks as sfls;
 
     spec.validate().unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(spec.stacks(), STACK_COUNT, "layer-stacks stack count");
     if start_superbatch == 0 || start_superbatch > end_superbatch {
         panic!("invalid superbatch range {start_superbatch}..={end_superbatch}");
     }
@@ -2116,7 +2119,7 @@ fn train_layer_stacks(
     println!("net_id={net_id}");
     println!(
         "layer_stacks l1={l1} l2={l2} l3={l3} stacks={} input_set={} bucket_scheme={} fake_quant={fake_quant}",
-        sfls::STACKS,
+        STACK_COUNT,
         input_set.name(),
         bucket_scheme.name()
     );
@@ -2157,7 +2160,7 @@ fn train_layer_stacks(
         .dual_perspective()
         .optimiser(AdamW)
         .inputs(sfls::LayerStackInputs { input_set })
-        .output_buckets(sfls::LayerStackBuckets { scheme: bucket_scheme })
+        .output_buckets(sfls::LayerStackBuckets::<STACK_COUNT> { scheme: bucket_scheme })
         // Export reads optimiser_state/weights.bin (tools/bullet/train).
         .save_format(&[SavedFormat::custom(b"layer-stacks: export from optimiser_state/weights.bin".to_vec())])
         .build_custom(move |builder, (stm, nstm, buckets), _targets| {
@@ -2168,7 +2171,7 @@ fn train_layer_stacks(
             let halfka = sfls::HALFKA_FEATURES;
             let inputs = sfls::INPUTS;
             let psqt_buckets = sfls::PSQT_BUCKETS;
-            let stacks = sfls::STACKS;
+            let stacks = STACK_COUNT;
 
             // Feature transformer: [threat rows | HalfKA rows + shared factor].
             // Both input sets lay a king bucket out as 768 rows (12 planes x
@@ -2213,7 +2216,19 @@ fn train_layer_stacks(
             let fc2_b = fq(w("l3b", stacks, 1), fake_quant, sfls::FC2_SCALE * sfls::HIDDEN_ONE, true);
             let fc2 = (fc2_w.matmul(a1.concat(a2)) + fc2_b).select(buckets);
 
-            let psqt_term = (psqt.matmul(stm) - psqt.matmul(nstm)).select(buckets) * 0.5;
+            let psqt_diff = psqt.matmul(stm) - psqt.matmul(nstm);
+            // More stacks than PSQT buckets (phase_fine): each stack adds
+            // the PSQT bucket its phases lie in.
+            let psqt_diff = if stacks == psqt_buckets {
+                psqt_diff
+            } else {
+                let row = |s: usize| {
+                    let b = bucket_scheme.stack_psqt_bucket(s);
+                    psqt_diff.slice_rows(b, b + 1)
+                };
+                (1..stacks).fold(row(0), |rows, s| rows.concat(row(s)))
+            };
+            let psqt_term = psqt_diff.select(buckets) * 0.5;
             let out = fc2 + passthrough + psqt_term;
 
             let prediction = win_rate(out * sfls::NNUE2SCORE, loss.in_offset, loss.in_scaling);
@@ -2462,23 +2477,31 @@ fn main() {
             ))
             .unwrap_or_else(|err| panic!("{err}")),
         };
-        train_layer_stacks(
-            dataset,
-            output,
-            net_id,
-            spec,
-            batch_size,
-            batches_per_superbatch,
-            start_superbatch,
-            end_superbatch,
-            lr_superbatches,
-            threads,
-            wdl_proportion,
-            initial_lr,
-            final_lr,
-            save_rate,
-            weight_decay,
-        );
+        macro_rules! train {
+            ($stacks:expr) => {
+                train_layer_stacks::<{ $stacks }>(
+                    dataset,
+                    output,
+                    net_id,
+                    spec,
+                    batch_size,
+                    batches_per_superbatch,
+                    start_superbatch,
+                    end_superbatch,
+                    lr_superbatches,
+                    threads,
+                    wdl_proportion,
+                    initial_lr,
+                    final_lr,
+                    save_rate,
+                    weight_decay,
+                )
+            };
+        }
+        match spec.stacks() {
+            enyo_bullet_spike::sf_layer_stacks::FINE_STACKS => train!(enyo_bullet_spike::sf_layer_stacks::FINE_STACKS),
+            _ => train!(enyo_bullet_spike::sf_layer_stacks::STACKS),
+        }
         return;
     }
 
