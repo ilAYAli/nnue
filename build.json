@@ -1,12 +1,12 @@
 {
-  "run": "enyo-29.2.4",
-  "hypothesis": "Data volume is the lever (loss settings and endgame weighting were neutral; BT4 labels gave +28.5): continue 29.1.2 on all 42 BT4 relabel files (653 GB, was 21 files, 323 GB) for 112B positions (4x a stage), recipe otherwise as 29.1.2",
+  "run": "enyo-29.3.1",
+  "hypothesis": "The 112B run left gains on the table, as 29.1.x second stages did (+2-3): a 28B second stage of 29.2.4 on the same 42 BT4 relabel files at half the peak lr (1e-4), recipe otherwise as 29.2.4",
   "loader": "sfbinpack",
   "batch_size": 65536,
   "batches": 1526,
-  "superbatches": 1120,
+  "superbatches": 280,
   "save_rate": 280,
-  "lr": 0.0002,
+  "lr": 0.0001,
   "final_lr": 1.6e-08,
   "lr_schedule": "onecycle",
   "lr_warmup_pct": 0.05,
@@ -24,5 +24,5 @@
     "reader_threads": 8,
     "piece_count_target": "0.0,0.8,1.0,1.0,0.75"
   },
-  "continue_from": "enyo-29.1.2"
+  "continue_from": "enyo-29.2.4"
 }

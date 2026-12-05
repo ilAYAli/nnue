@@ -1,13 +1,42 @@
-# Enyo net lineage (architectures 26-28)
+# Enyo net lineage
 
-Names are `enyo-A.P.I`: A = architecture (a new number for any `architecture.json`
-change), P = promotion, I = iteration (candidate) under that promotion. Names
-before 2026-11-29 carried an `-rcN` suffix and stay as committed.
+## Reading a name: enyo-A.P.I
 
-Bold rows are the main line: each became the reference net
-(`~/assets/nets/reference.nn`). "vs nn-1a298" is at 25k nodes with the same
-Enyo engine on both sides, unless marked timed (10+0.1, where nn-1a298's lower
-speed in Enyo hides its strength).
+A = architecture: the shape of the network. A new number for every
+    architecture.json change.
+
+    26  layer stacks (8 output stacks), width 1024, stack chosen by piece
+        count; HalfKAv2_hm + full threat inputs. First own architecture.
+    27  26 widened to 1280. Test only, rejected.
+    28  26 with the stack chosen by game phase instead of piece count.
+    29  28 widened to 1280.                         <- current main line
+    30  28 with fc0 64 instead of 32. Test only, not promoted.
+    31  28 widened to 1280 and fc0 64. Test only, not promoted.
+
+P = promotion: how many times this architecture has produced a new main
+    line net. The first net of a new architecture is P = 0.
+I = iteration: the candidate number for that promotion, from 1. A rejected
+    candidate uses up its number.
+
+A candidate A.P.I is trained from the main line net A.(P-1). When it is
+accepted it becomes main line A.P, and the next candidate is A.(P+1).1.
+
+Example: 29.2.4 was the 4th candidate after main line 29.1, was accepted
+and became 29.2. Its child 29.3.1 was accepted and became 29.3. The next
+candidate is enyo-29.4.1.
+
+Names before 2026-11-29 carried an -rcN suffix and stay as committed.
+
+## Now
+
+Main line and reference net (~/assets/nets/reference.nn): enyo-29.3.1
+(29.3), since 2026-12-05. Next candidate: enyo-29.4.1.
+
+## History
+
+Bold rows are the main line: each became the reference net. "vs nn-1a298"
+is at 25k nodes with the same Enyo engine on both sides, unless marked timed
+(10+0.1).
 
 | Name | Promotion | Role | What it is | Result |
 |---|---|---|---|---|
@@ -35,6 +64,7 @@ speed in Enyo hides its strength).
 | 28.2.1 | - | candidate | 28.1 + 28B on 21 BT4 files (adds the 12 test80-2023 relabels) | inconclusive: +2.8 +-9.4 vs 28.1 (1500 games); not promoted |
 | 28.2.2 | - | candidate | as 28.2.1, 44B (440 x 100M) | inconclusive: +6.7 +-8.8 vs 28.1 (1500 games); -33.2 vs nn-1a298 (-1.1 +-8.9 vs 28.1); not promoted |
 | **29.0.1** | **29.0** | **main line** | architecture 29 = width 1280: 28.1.3 widened (evaluates identically) + 28B on the 21 BT4 files (28.2.1 recipe) | -9.5 +-9.0 vs 28.1 timed (1500 games); +13.9 +-9.1 vs 28.1 at 25k nodes; -20.4 vs nn-1a298 |
+| 30.0.1 | - | candidate | architecture 30 = fc0 64: 28.1.3 widened (evaluates identically) + 28B (28.2.1 recipe) | -7.6 +-8.9 vs 28.1 timed (1500 games, inconclusive); +4.9 +-9.1 vs 28.1 at 25k nodes; -29.4 +-6.5 vs nn-1a298 (28.1.3 -34.3); not promoted |
 | 31.0.1 | - | candidate | architecture 31 = 1280 and fc0 64: 28.1.3 widened in both + 28B (28.2.1 recipe) | -6.3 +-8.7 vs 28.1 timed (1500 games); +17.9 +-9.0 vs 28.1 at 25k nodes; -19.2 vs nn-1a298: equal to 29.0.1 per node and slower; not promoted |
 | 28.2.4 | - | candidate | 28.1 + 28B, the 28.2.1 recipe with peak lr 4e-4 instead of 2e-4 | -3.2 +-8.3 vs 28.1 timed (1500 games); +3.5 +-9.0 vs 28.1 at 25k nodes; not promoted |
 | 29.1.1 | - | candidate | 29.0.1 + 28B with its own recipe (second stage on the same 21 BT4 files) | +4.6 +-8.9 vs 29.0 timed (1500 games); +3.8 +-8.8 vs 29.0 at 25k nodes (29.0.1 -27.2, 29.1.1 -23.4 vs nn-1a298, enyo_b8ec454); not promoted |
@@ -43,8 +73,11 @@ speed in Enyo hides its strength).
 | 29.2.2 | - | screen | as 29.2.1 with SF19 loss constants (pow 2.434, in 285.27/295.65, out 289.13/379.99) | held-out 3-16 50.20: no gain; output scale becomes nn-1a298s |
 | 29.2.3 | - | screen | as 29.2.2 plus asymmetry 0.2287 | held-out vs results better (3-16 235.59 vs 236.67), vs scores 17-32 worse (42.60 vs 41.72); +0.3 +-5.6 vs 29.2.1 at 25k nodes (5000 games): neutral, not adopted |
 | **29.2.4** | **29.2** | **main line** | 29.1.2 + 112B (4x a stage) on all 42 BT4 relabel files (653 GB, was 21), recipe as 29.1.2 | +7.7 +-5.1 [-3, 1] vs 29.1 at 25k nodes (LLR 2.30/2.20, LOS 99.8%, 5898 games): promoted; -14.9 +-6.4 vs nn-1a298 (4000 games); held-out 3-16 loss 48.51 (29.1.2 50.03, nn-1a298 47.73) |
+| **29.3.1** | **29.3** | **main line** | 29.2.4 + 28B second stage on the 42 BT4 relabel files, peak lr 1e-4 | +1.9 +-3.9 [-3, 1] vs 29.2 at 25k nodes (LLR 1.28/2.20, LOS 82.5%, 10000 games, cap): promoted; -10.0 +-6.2 vs nn-1a298 (UHO, 4000 games) |
+| 28.2.5 | - | candidate | 28.1.3 + 112B on all 42 BT4 relabel files, width 1024, 29.2.4 recipe (pwa-hak) | -3.4 +-5.3 vs 28.1 at 25k nodes (4000 games, WOMP): more data gives 1024 nothing; +1.7 +-3.8 vs 29.3.1 timed 10+0.1 (5000 games): equal; not promoted, 1024 line ends |
 
 Notes:
+- 2026-12-05: `enyo-29.2.5` was renamed `enyo-29.3.1` (file, net header name, run directory, build.json, benchmarks/stockfish-net.jsonl, sprt.db): the child of a promotion starts the next promotion. The weights are unchanged. Forge run ids and run logs keep the old name.
 - `enyo-28.0.0` was named `enyo-28.0.0-rc1` until 2026-11-30 (file, header name, header architecture 26 -> 28 and sprt.db renamed; weights unchanged).
 - Leela BT4 labels gave 28.1 its gain. More data (28.2.1) and a longer stage (28.2.2) gave none.
 - Width 1280 lost to 1024 on the old labels (27.0.0-rc1). With BT4 labels it gains per node (29.0.1) but costs 12-15% nodes/s; fc0 64 adds nothing on top (31.0.1).
@@ -54,4 +87,3 @@ Notes:
 ## Reservations
 
 
-- enyo-28.2.5: pwa-hak, 28.1.3 + 112B on all 42 BT4 relabel files, width 1024 (29.2.4 recipe; 1024 beat 1280 timed -4.3 +-3.4) (2026-12-04)
