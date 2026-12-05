@@ -61,7 +61,7 @@ STOCKFISH_NET_GAMES=${STOCKFISH_NET_GAMES:-4000}
 # Fixed nodes: timed, the Stockfish net's lower speed in Enyo hides its strength.
 STOCKFISH_NET_NODES=${STOCKFISH_NET_NODES:-25000}
 STOCKFISH_NET_LEDGER=${STOCKFISH_NET_LEDGER:-benchmarks/stockfish-net.jsonl}
-ENGINE_STATIC_JSONL=${ENGINE_STATIC_JSONL:-$HOME/assets/enyo_nnue_data/sf_labels/sf_combined_904k.val.jsonl}
+ENGINE_STATIC_JSONL=${ENGINE_STATIC_JSONL:-$HOME/assets/training/static/test80-static-50k.jsonl}
 SKIP_SF_GATE=${SKIP_SF_GATE:-0}
 SKIP_RESIDUAL_GATE=${SKIP_RESIDUAL_GATE:-0}
 QSPRT=${QSPRT:-tools/validate/sprt_net.py}
