@@ -12,6 +12,8 @@ A = architecture: the shape of the network. A new number for every
     29  28 widened to 1280.                         <- current main line
     30  28 with fc0 64 instead of 32. Test only, not promoted.
     31  28 widened to 1280 and fc0 64. Test only, not promoted.
+    32  29 with 16 stacks by finer game phase (one per phase up to 10).
+        Screen only (32.0.1), neutral.
 
 P = promotion: how many times this architecture has produced a new main
     line net. The first net of a new architecture is P = 0.
@@ -22,15 +24,16 @@ A candidate A.P.I is trained from the main line net A.(P-1). When it is
 accepted it becomes main line A.P, and the next candidate is A.(P+1).1.
 
 Example: 29.2.4 was the 4th candidate after main line 29.1, was accepted
-and became 29.2. Its child 29.3.1 was accepted and became 29.3. The next
-candidate is enyo-29.4.1.
+and became 29.2. Its child 29.3.1 was accepted and became 29.3. Screens
+also use iteration numbers (29.4.1, 29.4.2), so the next candidate is
+enyo-29.4.3.
 
 Names before 2026-11-29 carried an -rcN suffix and stay as committed.
 
 ## Now
 
 Main line and reference net (~/assets/nets/reference.nn): enyo-29.3.1
-(29.3), since 2026-12-05. Next candidate: enyo-29.4.1.
+(29.3), since 2026-12-05. Next candidate: enyo-29.4.3 (29.4.1-2 are screens).
 
 ## History
 
@@ -75,6 +78,9 @@ is at 25k nodes with the same Enyo engine on both sides, unless marked timed
 | **29.2.4** | **29.2** | **main line** | 29.1.2 + 112B (4x a stage) on all 42 BT4 relabel files (653 GB, was 21), recipe as 29.1.2 | +7.7 +-5.1 [-3, 1] vs 29.1 at 25k nodes (LLR 2.30/2.20, LOS 99.8%, 5898 games): promoted; -14.9 +-6.4 vs nn-1a298 (4000 games); held-out 3-16 loss 48.51 (29.1.2 50.03, nn-1a298 47.73) |
 | **29.3.1** | **29.3** | **main line** | 29.2.4 + 28B second stage on the 42 BT4 relabel files, peak lr 1e-4 | +1.9 +-3.9 [-3, 1] vs 29.2 at 25k nodes (LLR 1.28/2.20, LOS 82.5%, 10000 games, cap): promoted; -10.0 +-6.2 vs nn-1a298 (UHO, 4000 games) |
 | 28.2.5 | - | candidate | 28.1.3 + 112B on all 42 BT4 relabel files, width 1024, 29.2.4 recipe (pwa-hak) | -3.4 +-5.3 vs 28.1 at 25k nodes (4000 games, WOMP): more data gives 1024 nothing; +1.7 +-3.8 vs 29.3.1 timed 10+0.1 (5000 games): equal; not promoted, 1024 line ends |
+| 29.4.1 | - | screen | 29.3.1 + 4B, peak lr 1e-4 (control for 32.0.1 and 29.4.2, pwa-hak) | held-out slightly worse than 29.3.1 (+0.16 +-0.05 x1e-4 vs scores): more of the same data gives nothing |
+| 32.0.1 | - | screen | architecture 32 = 29 with 16 fine phase stacks (bucket scheme 2; phases 0-10 one stack each): 29.3.1 split (evaluates identically) + the same 4B (pwa-llm) | +0.1 +-4.7 vs 29.4.1 at 25k nodes (5000 games): neutral; held-out phase 3 better (-2.5), rest equal; not promoted |
+| 29.4.2 | - | screen | as 29.4.1 with piece_count_target 1.0,1.0,1.0,1.0,0.75 (2-6 pieces 7% -> 14% of the mix, pwa-hak) | -1.2 +-4.7 vs 29.4.1 at 25k nodes (5000 games): neutral; held-out unchanged, also at phases 1 and 3; not adopted |
 
 Notes:
 - 2026-12-05: `enyo-29.2.5` was renamed `enyo-29.3.1` (file, net header name, run directory, build.json, benchmarks/stockfish-net.jsonl, sprt.db): the child of a promotion starts the next promotion. The weights are unchanged. Forge run ids and run logs keep the old name.
@@ -85,5 +91,4 @@ Notes:
 - Architectures 1-25 and the per-run log: `git show 4d9d993a:LINEAGE.md`.
 
 ## Reservations
-
 
